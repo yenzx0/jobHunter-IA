@@ -493,10 +493,22 @@ onBeforeUnmount(() => {
       </header>
 
       <nav class="mobile-tabs" :aria-label="tr('Navegação do painel', 'Dashboard navigation')">
-        <RouterLink to="/" :aria-label="tr('Visão geral', 'Overview')">⌂</RouterLink>
-        <RouterLink to="/candidaturas" :aria-label="tr('Candidaturas', 'Applications')">▣</RouterLink>
-        <RouterLink to="/vagas-salvas" :aria-label="tr('Vagas salvas', 'Saved jobs')">☆</RouterLink>
-        <RouterLink to="/perfil" :aria-label="tr('Meu perfil', 'My profile')">♙</RouterLink>
+        <RouterLink to="/">
+          <span class="mobile-tab-icon" aria-hidden="true">⌂</span>
+          <span>{{ tr('Início', 'Home') }}</span>
+        </RouterLink>
+        <RouterLink to="/candidaturas">
+          <span class="mobile-tab-icon" aria-hidden="true">▣</span>
+          <span>{{ tr('Candidaturas', 'Applications') }}</span>
+        </RouterLink>
+        <RouterLink to="/vagas-salvas">
+          <span class="mobile-tab-icon" aria-hidden="true">☆</span>
+          <span>{{ tr('Salvas', 'Saved') }}</span>
+        </RouterLink>
+        <RouterLink to="/perfil">
+          <span class="mobile-tab-icon" aria-hidden="true">♙</span>
+          <span>{{ tr('Perfil', 'Profile') }}</span>
+        </RouterLink>
       </nav>
 
       <section v-if="activePage === 'home'" class="welcome">
