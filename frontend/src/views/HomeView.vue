@@ -1,0 +1,356 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+
+type ApplicationStatus = 'Candidatado' | 'Entrevista' | 'Salva'
+type Locale = 'pt-BR' | 'en'
+type Theme = 'light' | 'dark'
+
+type Application = {
+  company: string
+  role: string
+  location: string
+  mode: string
+  status: ApplicationStatus
+  updated: string
+  initials: string
+}
+
+const applications: Application[] = [
+  {
+    company: 'Nuvem Labs',
+    role: 'Desenvolvedor Frontend Júnior',
+    location: 'São Paulo, SP',
+    mode: 'Remoto',
+    status: 'Entrevista',
+    updated: 'Hoje, 10:30',
+    initials: 'NL',
+  },
+  {
+    company: 'Aurora Tech',
+    role: 'Pessoa Desenvolvedora Vue',
+    location: 'Curitiba, PR',
+    mode: 'Híbrido',
+    status: 'Candidatado',
+    updated: 'Ontem, 16:45',
+    initials: 'AT',
+  },
+  {
+    company: 'Ritmo Digital',
+    role: 'Analista de Sistemas',
+    location: 'Belo Horizonte, MG',
+    mode: 'Remoto',
+    status: 'Salva',
+    updated: '24 jul, 09:12',
+    initials: 'RD',
+  },
+]
+
+const query = ref('')
+const activeFilter = ref<'Todas' | ApplicationStatus>('Todas')
+const showNotice = ref(false)
+const locale = ref<Locale>((localStorage.getItem('jobhunter-locale') as Locale) || 'pt-BR')
+const theme = ref<Theme>((localStorage.getItem('jobhunter-theme') as Theme) || 'light')
+const isThemeChanging = ref(false)
+let themeAnimationTimer: number | undefined
+
+function tr(portuguese: string, english: string) {
+  return locale.value === 'pt-BR' ? portuguese : english
+}
+
+function translateStatus(status: 'Todas' | ApplicationStatus) {
+  const labels = {
+    Todas: tr('Todas', 'All'),
+    Candidatado: tr('Candidatado', 'Applied'),
+    Entrevista: tr('Entrevista', 'Interview'),
+    Salva: tr('Salva', 'Saved'),
+  }
+  return labels[status]
+}
+
+function translateRole(role: string) {
+  const roles: Record<string, string> = {
+    'Desenvolvedor Frontend Júnior': 'Junior Frontend Developer',
+    'Pessoa Desenvolvedora Vue': 'Vue Developer',
+    'Analista de Sistemas': 'Systems Analyst',
+  }
+  return locale.value === 'en' ? roles[role] || role : role
+}
+
+function translateMode(mode: string) {
+  if (locale.value === 'pt-BR') return mode
+  return mode === 'Remoto' ? 'Remote' : 'Hybrid'
+}
+
+function translateUpdated(updated: string) {
+  if (locale.value === 'pt-BR') return updated
+  return updated.replace('Hoje', 'Today').replace('Ontem', 'Yesterday').replace('jul', 'Jul')
+}
+
+const filteredApplications = computed(() => {
+  const normalizedQuery = query.value.trim().toLocaleLowerCase(locale.value)
+
+  return applications.filter((application) => {
+    const matchesFilter =
+      activeFilter.value === 'Todas' || application.status === activeFilter.value
+    const matchesQuery =
+      !normalizedQuery ||
+      `${application.company} ${application.role} ${translateRole(application.role)} ${application.location}`
+        .toLocaleLowerCase(locale.value)
+        .includes(normalizedQuery)
+
+    return matchesFilter && matchesQuery
+  })
+})
+
+function openDemoNotice() {
+  showNotice.value = true
+}
+
+function toggleTheme() {
+  window.clearTimeout(themeAnimationTimer)
+  isThemeChanging.value = false
+  theme.value = theme.value === 'light' ? 'dark' : 'light'
+  localStorage.setItem('jobhunter-theme', theme.value)
+  requestAnimationFrame(() => {
+    isThemeChanging.value = true
+    themeAnimationTimer = window.setTimeout(() => {
+      isThemeChanging.value = false
+    }, 700)
+  })
+}
+
+function toggleLocale() {
+  locale.value = locale.value === 'pt-BR' ? 'en' : 'pt-BR'
+  localStorage.setItem('jobhunter-locale', locale.value)
+  document.documentElement.lang = locale.value
+  query.value = ''
+}
+
+document.documentElement.lang = locale.value
+</script>
+
+<template>
+  <div
+    class="app-shell"
+    :class="[`theme-${theme}`, { 'theme-changing': isThemeChanging }]"
+  >
+    <aside class="sidebar" :aria-label="tr('Navegação principal', 'Main navigation')">
+      <a class="brand" href="#" :aria-label="tr('JobHunter AI — início', 'JobHunter AI — home')">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="brand-eye"></span>
+          <span class="brand-eye"></span>
+        </span>
+        <span>
+          <strong>JobHunter</strong>
+          <small>AI</small>
+        </span>
+      </a>
+
+      <nav class="main-nav">
+        <a class="nav-link active" href="#inicio">
+          <span aria-hidden="true">⌂</span> {{ tr('Visão geral', 'Overview') }}
+        </a>
+        <a class="nav-link" href="#candidaturas">
+          <span aria-hidden="true">▣</span> {{ tr('Candidaturas', 'Applications') }}
+          <b>3</b>
+        </a>
+        <a class="nav-link" href="#proximos-passos">
+          <span aria-hidden="true">☆</span> {{ tr('Vagas salvas', 'Saved jobs') }}
+        </a>
+        <a class="nav-link" href="#perfil">
+          <span aria-hidden="true">♙</span> {{ tr('Meu perfil', 'My profile') }}
+        </a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="support-card">
+          <span class="support-spark" aria-hidden="true">✦</span>
+          <strong>{{ tr('Você não está sozinho.', 'You are not alone.') }}</strong>
+          <p>{{ tr('Cada candidatura é um passo. Continue no seu ritmo.', 'Every application is a step. Keep your own pace.') }}</p>
+        </div>
+        <button class="profile-button" type="button">
+          <span class="avatar">MS</span>
+          <span><strong>Murilo Silva</strong><small>{{ tr('Ver perfil', 'View profile') }}</small></span>
+          <span aria-hidden="true">⋯</span>
+        </button>
+      </div>
+    </aside>
+
+    <main id="inicio" class="dashboard">
+      <header class="topbar">
+        <button class="mobile-brand" type="button" :aria-label="tr('Abrir menu', 'Open menu')">
+          <span class="brand-mark mini" aria-hidden="true"></span>
+          <strong>JobHunter AI</strong>
+        </button>
+        <div class="top-actions">
+          <button
+            class="preference-button"
+            type="button"
+            :aria-label="tr('Mudar idioma para inglês', 'Switch language to Portuguese')"
+            @click="toggleLocale"
+          >
+            {{ locale === 'pt-BR' ? 'EN' : 'PT' }}
+          </button>
+          <button
+            class="preference-button theme-toggle"
+            type="button"
+            :aria-label="theme === 'light' ? tr('Ativar tema escuro', 'Enable dark theme') : tr('Ativar tema claro', 'Enable light theme')"
+            @click="toggleTheme"
+          >
+            <span aria-hidden="true">{{ theme === 'light' ? '☾' : '☀' }}</span>
+          </button>
+          <button class="primary-button" type="button" @click="openDemoNotice">
+            <span aria-hidden="true">＋</span> {{ tr('Nova candidatura', 'New application') }}
+          </button>
+        </div>
+      </header>
+
+      <section class="welcome">
+        <div>
+          <p class="eyebrow">{{ tr('DOMINGO, 26 DE JULHO', 'SUNDAY, JULY 26') }}</p>
+          <h1>{{ tr('Olá, Murilo.', 'Hello, Murilo.') }} <span>{{ tr('Vamos em frente?', 'Shall we move forward?') }}</span></h1>
+          <p>{{ tr('Organizamos o caminho para você focar no que realmente importa.', 'We organize the path so you can focus on what really matters.') }}</p>
+        </div>
+        <div class="ghost-orbit" aria-hidden="true">
+          <span class="orbit-dot one"></span>
+          <span class="orbit-dot two"></span>
+          <div class="friendly-ghost">
+            <span class="ghost-eye"></span>
+            <span class="ghost-eye"></span>
+            <span class="ghost-smile"></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="summary-grid" :aria-label="tr('Resumo das candidaturas', 'Application summary')">
+        <article class="stat-card">
+          <div class="stat-icon violet" aria-hidden="true">↗</div>
+          <div><span>{{ tr('Candidaturas', 'Applications') }}</span><strong>12</strong></div>
+          <small><b>+3</b> {{ tr('nesta semana', 'this week') }}</small>
+        </article>
+        <article class="stat-card">
+          <div class="stat-icon pink" aria-hidden="true">◉</div>
+          <div><span>{{ tr('Em andamento', 'In progress') }}</span><strong>5</strong></div>
+          <small>{{ tr('Aguardando retorno', 'Awaiting reply') }}</small>
+        </article>
+        <article class="stat-card">
+          <div class="stat-icon amber" aria-hidden="true">✦</div>
+          <div><span>{{ tr('Entrevistas', 'Interviews') }}</span><strong>2</strong></div>
+          <small><b class="orange">{{ tr('Próxima amanhã', 'Next one tomorrow') }}</b></small>
+        </article>
+        <article class="stat-card">
+          <div class="stat-icon blue" aria-hidden="true">♡</div>
+          <div><span>{{ tr('Vagas salvas', 'Saved jobs') }}</span><strong>8</strong></div>
+          <small>{{ tr('Para analisar depois', 'Review later') }}</small>
+        </article>
+      </section>
+
+      <section id="candidaturas" class="content-card applications-card">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">{{ tr('SEU CAMINHO', 'YOUR JOURNEY') }}</p>
+            <h2>{{ tr('Candidaturas recentes', 'Recent applications') }}</h2>
+          </div>
+          <a href="#candidaturas">{{ tr('Ver todas', 'View all') }} <span aria-hidden="true">→</span></a>
+        </div>
+
+        <div class="toolbar">
+          <label class="search">
+            <span aria-hidden="true">⌕</span>
+            <span class="sr-only">{{ tr('Buscar candidaturas', 'Search applications') }}</span>
+            <input v-model="query" type="search" :placeholder="tr('Busque por vaga ou empresa', 'Search by role or company')" />
+          </label>
+          <div class="filters" :aria-label="tr('Filtrar por status', 'Filter by status')">
+            <button
+              v-for="filter in ['Todas', 'Candidatado', 'Entrevista', 'Salva'] as const"
+              :key="filter"
+              type="button"
+              :class="{ active: activeFilter === filter }"
+              @click="activeFilter = filter"
+            >
+              {{ translateStatus(filter) }}
+            </button>
+          </div>
+        </div>
+
+        <div class="application-list">
+          <article
+            v-for="application in filteredApplications"
+            :key="application.company"
+            class="application-row"
+          >
+            <div class="company-logo">{{ application.initials }}</div>
+            <div class="application-main">
+              <strong>{{ translateRole(application.role) }}</strong>
+              <span>{{ application.company }}</span>
+            </div>
+            <div class="application-meta">
+              <span>⌖ {{ application.location }}</span>
+              <span>◫ {{ translateMode(application.mode) }}</span>
+            </div>
+            <span class="status-pill" :class="application.status.toLowerCase()">
+              {{ translateStatus(application.status) }}
+            </span>
+            <small>{{ translateUpdated(application.updated) }}</small>
+            <button type="button" :aria-label="tr('Mais opções', 'More options')">⋯</button>
+          </article>
+          <div v-if="filteredApplications.length === 0" class="empty-state">
+            <span aria-hidden="true">☁</span>
+            <strong>{{ tr('Nenhuma candidatura encontrada', 'No applications found') }}</strong>
+            <p>{{ tr('Tente outro termo ou filtro.', 'Try another term or filter.') }}</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="proximos-passos" class="bottom-grid">
+        <article class="content-card next-step">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">{{ tr('PRÓXIMO PASSO', 'NEXT STEP') }}</p>
+              <h2>{{ tr('Prepare-se para a entrevista', 'Get ready for the interview') }}</h2>
+            </div>
+            <span class="calendar-icon" aria-hidden="true">27</span>
+          </div>
+          <div class="interview-company">
+            <div class="company-logo">NL</div>
+            <div><strong>Nuvem Labs</strong><span>{{ tr('Frontend Júnior', 'Junior Frontend') }} · 14:30</span></div>
+          </div>
+          <div class="progress-line"><span></span></div>
+          <p>{{ tr('Falta pouco. Revise suas anotações e respire — você está preparado.', 'Almost there. Review your notes and breathe — you are prepared.') }}</p>
+          <button type="button" @click="openDemoNotice">{{ tr('Ver preparação', 'View preparation') }} <span>→</span></button>
+        </article>
+
+        <article class="content-card weekly-note">
+          <span class="note-icon" aria-hidden="true">✦</span>
+          <div>
+            <p class="eyebrow">{{ tr('SEU RITMO', 'YOUR PACE') }}</p>
+            <h2>{{ tr('Uma semana consistente', 'A consistent week') }}</h2>
+            <p>{{ tr('Você avançou em', 'You moved forward with') }} <strong>{{ tr('3 oportunidades', '3 opportunities') }}</strong> {{ tr('e salvou outras 2 para analisar.', 'and saved 2 more to review.') }}</p>
+            <small>{{ tr('Constância vale mais que pressa.', 'Consistency matters more than speed.') }}</small>
+          </div>
+          <div class="mini-chart" :aria-label="tr('Atividade crescente na semana', 'Growing activity this week')">
+            <span style="height: 28%"></span><span style="height: 46%"></span>
+            <span style="height: 38%"></span><span style="height: 72%"></span>
+            <span style="height: 58%"></span><span style="height: 88%"></span>
+            <span class="today" style="height: 100%"></span>
+          </div>
+        </article>
+      </section>
+
+      <footer>JobHunter AI · {{ tr('Seu caminho, no seu ritmo.', 'Your journey, at your pace.') }}</footer>
+    </main>
+
+    <div v-if="showNotice" class="modal-backdrop" @click.self="showNotice = false">
+      <section class="demo-modal" role="dialog" aria-modal="true" aria-labelledby="demo-title">
+        <button type="button" :aria-label="tr('Fechar', 'Close')" @click="showNotice = false">×</button>
+        <span class="modal-ghost" aria-hidden="true">✦</span>
+        <p class="eyebrow">{{ tr('PRIMEIRA VERSÃO', 'FIRST VERSION') }}</p>
+        <h2 id="demo-title">{{ tr('Essa função chega no próximo passo.', 'This feature is coming in the next step.') }}</h2>
+        <p>
+          {{ tr('A interface já está preparada. Em seguida, vamos criar o formulário e definir como os dados serão armazenados com segurança.', 'The interface is ready. Next, we will create the form and define how data will be stored securely.') }}
+        </p>
+        <button class="primary-button" type="button" @click="showNotice = false">{{ tr('Entendi', 'Got it') }}</button>
+      </section>
+    </div>
+  </div>
+</template>
