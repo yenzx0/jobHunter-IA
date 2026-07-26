@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import ApplicationForm from '@/components/ApplicationForm.vue'
 import type { Application, ApplicationStatus } from '@/types/application'
 
 type Locale = 'pt-BR' | 'en'
@@ -41,6 +42,7 @@ const applications: Application[] = [
 const query = ref('')
 const activeFilter = ref<'Todas' | ApplicationStatus>('Todas')
 const showNotice = ref(false)
+const showApplicationForm = ref(false)
 const locale = ref<Locale>((localStorage.getItem('jobhunter-locale') as Locale) || 'pt-BR')
 const theme = ref<Theme>((localStorage.getItem('jobhunter-theme') as Theme) || 'light')
 const isThemeChanging = ref(false)
@@ -192,7 +194,7 @@ document.documentElement.lang = locale.value
           >
             <span aria-hidden="true">{{ theme === 'light' ? '☾' : '☀' }}</span>
           </button>
-          <button class="primary-button" type="button" @click="openDemoNotice">
+          <button class="primary-button" type="button" @click="showApplicationForm = true">
             <span aria-hidden="true">＋</span> {{ tr('Nova candidatura', 'New application') }}
           </button>
         </div>
@@ -332,6 +334,12 @@ document.documentElement.lang = locale.value
 
       <footer>JobHunter AI · {{ tr('Seu caminho, no seu ritmo.', 'Your journey, at your pace.') }}</footer>
     </main>
+
+    <ApplicationForm
+      v-if="showApplicationForm"
+      :locale="locale"
+      @close="showApplicationForm = false"
+    />
 
     <div v-if="showNotice" class="modal-backdrop" @click.self="showNotice = false">
       <section class="demo-modal" role="dialog" aria-modal="true" aria-labelledby="demo-title">
