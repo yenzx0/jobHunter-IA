@@ -1,8 +1,53 @@
 import { z } from 'zod'
 
+function parseBirthDate(value: string) {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value)
+  if (!match) return null
+
+  const day = Number(match[1])
+  const month = Number(match[2])
+  const year = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null
+  }
+
+  return date
+}
+
+function calculateAge(birthDate: Date) {
+  const today = new Date()
+  let age = today.getFullYear() - birthDate.getUTCFullYear()
+  const birthdayHasPassed =
+    today.getMonth() > birthDate.getUTCMonth() ||
+    (today.getMonth() === birthDate.getUTCMonth() &&
+      today.getDate() >= birthDate.getUTCDate())
+
+  if (!birthdayHasPassed) age -= 1
+  return age
+}
+
+const birthDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{2}\/\d{2}\/\d{4}$/, 'Use o formato DD/MM/AAAA.')
+  .refine((value) => parseBirthDate(value) !== null, 'Informe uma data válida.')
+  .refine((value) => {
+    const date = parseBirthDate(value)
+    if (!date) return false
+    const age = calculateAge(date)
+    return age >= 14 && age <= 120
+  }, 'A idade calculada precisa estar entre 14 e 120 anos.')
+  .transform((value) => parseBirthDate(value) as Date)
+
 export const registerSchema = z.object({
   name: z.string().trim().min(2).max(120),
-  age: z.coerce.number().int().min(14).max(120),
+  birthDate: birthDateSchema,
   email: z.string().trim().toLowerCase().email().max(191),
   password: z
     .string()
@@ -14,7 +59,7 @@ export const registerSchema = z.object({
 
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(120),
-  age: z.coerce.number().int().min(14).max(120),
+  birthDate: birthDateSchema,
 })
 
 export const loginSchema = z.object({

@@ -3,6 +3,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import {
+  calculateStoredAge,
+  formatBirthDateInput,
+  formatStoredBirthDate,
+  isAllowedBirthDate,
+} from '@/utils/birth-date'
+import {
   ApiError,
   clearAuthToken,
   createApplication,
@@ -45,7 +51,7 @@ const theme = ref<Theme>((localStorage.getItem('jobhunter-theme') as Theme) || '
 const isThemeChanging = ref(false)
 const profileForm = reactive({
   name: '',
-  age: null as number | null,
+  birthDate: '',
 })
 let themeAnimationTimer: number | undefined
 
@@ -79,6 +85,10 @@ const memberSince = computed(() => {
     year: 'numeric',
   }).format(new Date(currentUser.value.createdAt))
 })
+const currentAge = computed(() => calculateStoredAge(currentUser.value?.birthDate ?? null))
+const displayedBirthDate = computed(
+  () => formatStoredBirthDate(currentUser.value?.birthDate ?? null),
+)
 const applicationsPageTitle = computed(() => {
   if (activePage.value === 'saved-jobs') return tr('Vagas salvas', 'Saved jobs')
   if (activePage.value === 'applications') return tr('Todas as candidaturas', 'All applications')
@@ -289,9 +299,13 @@ function apiErrorMessage(error: unknown) {
 
 function openProfileEditor() {
   profileForm.name = currentUser.value?.name || ''
-  profileForm.age = currentUser.value?.age ?? null
+  profileForm.birthDate = formatStoredBirthDate(currentUser.value?.birthDate ?? null)
   profileError.value = ''
   isEditingProfile.value = true
+}
+
+function updateProfileBirthDate(event: Event) {
+  profileForm.birthDate = formatBirthDateInput((event.target as HTMLInputElement).value)
 }
 
 function cancelProfileEditor() {
@@ -301,7 +315,6 @@ function cancelProfileEditor() {
 
 async function saveProfile() {
   const name = profileForm.name.trim()
-  const age = Number(profileForm.age)
 
   if (name.length < 2) {
     profileError.value = tr(
@@ -311,10 +324,10 @@ async function saveProfile() {
     return
   }
 
-  if (!Number.isInteger(age) || age < 14 || age > 120) {
+  if (!isAllowedBirthDate(profileForm.birthDate)) {
     profileError.value = tr(
-      'Informe uma idade entre 14 e 120 anos.',
-      'Enter an age between 14 and 120.',
+      'Informe uma data válida no formato DD/MM/AAAA. A idade deve estar entre 14 e 120 anos.',
+      'Enter a valid date in DD/MM/YYYY format. Age must be between 14 and 120.',
     )
     return
   }
@@ -323,13 +336,16 @@ async function saveProfile() {
   profileError.value = ''
 
   try {
-    currentUser.value = await updateCurrentUser({ name, age })
+    currentUser.value = await updateCurrentUser({
+      name,
+      birthDate: profileForm.birthDate,
+    })
     isEditingProfile.value = false
     showToast(
       tr('Perfil atualizado!', 'Profile updated!'),
       tr(
-        'Seu nome e sua idade foram salvos no banco.',
-        'Your name and age were saved to the database.',
+        'Seu nome e sua data de nascimento foram salvos no banco.',
+        'Your name and date of birth were saved to the database.',
       ),
     )
   } catch (error) {
@@ -771,15 +787,16 @@ onBeforeUnmount(() => {
               </label>
 
               <label class="form-field">
-                <span>{{ tr('Idade', 'Age') }} <b>*</b></span>
+                <span>{{ tr('Data de nascimento', 'Date of birth') }} <b>*</b></span>
                 <input
-                  v-model.number="profileForm.age"
-                  name="profile-age"
-                  type="number"
+                  :value="profileForm.birthDate"
+                  name="profile-birth-date"
+                  type="text"
                   inputmode="numeric"
-                  min="14"
-                  max="120"
+                  maxlength="10"
+                  placeholder="DD/MM/AAAA"
                   required
+                  @input="updateProfileBirthDate"
                 />
               </label>
 
@@ -813,13 +830,15 @@ onBeforeUnmount(() => {
                 <dd>{{ currentUser?.email || tr('Carregando...', 'Loading...') }}</dd>
               </div>
               <div>
-                <dt>{{ tr('Idade', 'Age') }}</dt>
+                <dt>{{ tr('Data de nascimento', 'Date of birth') }}</dt>
                 <dd>
-                  {{
-                    currentUser?.age
-                      ? tr(`${currentUser.age} anos`, `${currentUser.age} years old`)
-                      : tr('Não informada', 'Not provided')
-                  }}
+                  {{ displayedBirthDate || tr('Não informada', 'Not provided') }}
+                </dd>
+              </div>
+              <div>
+                <dt>{{ tr('Idade atual', 'Current age') }}</dt>
+                <dd>
+                  {{ currentAge !== null ? tr(`${currentAge} anos`, `${currentAge} years old`) : tr('Não calculada', 'Not calculated') }}
                 </dd>
               </div>
               <div>

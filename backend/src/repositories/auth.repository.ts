@@ -2,14 +2,14 @@ export type AuthUser = {
   id: string
   email: string
   name: string
-  age: number | null
+  birthDate: Date | null
   passwordHash: string
   createdAt: Date
   updatedAt: Date
 }
 
-export type CreateUserInput = Pick<AuthUser, 'email' | 'name' | 'age' | 'passwordHash'>
-export type UpdateUserInput = Pick<AuthUser, 'name' | 'age'>
+export type CreateUserInput = Pick<AuthUser, 'email' | 'name' | 'birthDate' | 'passwordHash'>
+export type UpdateUserInput = Pick<AuthUser, 'name' | 'birthDate'>
 
 export interface AuthRepository {
   findByEmail(email: string): Promise<AuthUser | null>

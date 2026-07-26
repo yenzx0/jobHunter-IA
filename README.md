@@ -38,7 +38,7 @@ candidaturas sem misturar seus dados com os de outros usuários.
 - temas claro e escuro com transição animada;
 - interface em português e inglês;
 - cadastro e login de usuários;
-- cadastro de idade e edição de nome/idade no perfil;
+- cadastro de data de nascimento, cálculo de idade e edição no perfil;
 - senhas protegidas com hash bcrypt;
 - sessão autenticada com JWT;
 - criação, listagem, edição e exclusão de candidaturas;
@@ -75,7 +75,7 @@ implementados.
 19. Criação de testes automatizados e do diagnóstico `db:check`.
 20. Registro incremental das etapas no histórico do Git.
 21. Criação das páginas de candidaturas, vagas salvas e perfil.
-22. Inclusão da idade no cadastro e edição autenticada do perfil.
+22. Inclusão da data de nascimento no cadastro e edição autenticada do perfil.
 
 ## Identidade visual
 
@@ -149,7 +149,7 @@ O banco possui atualmente duas entidades principais:
 User
 ├── id
 ├── name
-├── age
+├── birthDate
 ├── email (único)
 ├── passwordHash
 ├── createdAt
@@ -293,8 +293,9 @@ npm.cmd run prisma:migrate
 ```
 
 Neste projeto, a migração inicial cria as tabelas `User` e `Application`, seus
-índices e o relacionamento entre elas. Uma segunda migração adiciona o campo
-opcional `age` às contas existentes.
+índices e o relacionamento entre elas. As migrações seguintes evoluem o perfil
+para armazenar `birthDate` como uma data real. A idade é calculada no momento da
+consulta e não fica desatualizada após um aniversário.
 
 ## Como executar o projeto
 
@@ -347,7 +348,7 @@ Não abra `frontend/index.html` diretamente e não use o Live Server na porta
 
 1. Abra `http://localhost:5173`.
 2. Selecione **Criar conta**.
-3. Informe nome, idade, e-mail e uma senha.
+3. Informe nome, data de nascimento no formato `DD/MM/AAAA`, e-mail e uma senha.
 4. A senha precisa ter no mínimo 8 caracteres, uma letra maiúscula e um símbolo.
 5. Depois do cadastro, o sistema volta para a aba **Entrar** e solicita o login.
 6. Informe a senha novamente e clique em **Entrar no painel**.
@@ -364,7 +365,7 @@ renovação de sessão.
 | Visão geral | `/` | Resumo do funil e candidaturas recentes |
 | Candidaturas | `/candidaturas` | Lista completa com busca, filtros, edição e exclusão |
 | Vagas salvas | `/vagas-salvas` | Oportunidades marcadas com o status `Salva` |
-| Meu perfil | `/perfil` | Edição de nome e idade, resumo da jornada e encerramento da sessão |
+| Meu perfil | `/perfil` | Edição de nome/data de nascimento, idade calculada e encerramento da sessão |
 
 Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona para
 `/entrar`, e o backend continua validando o JWT nas operações de dados.
@@ -384,7 +385,7 @@ Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona pa
 | `POST` | `/api/auth/register` | Não | Cria um usuário |
 | `POST` | `/api/auth/login` | Não | Valida credenciais e devolve um JWT |
 | `GET` | `/api/auth/me` | Sim | Retorna o usuário da sessão |
-| `PATCH` | `/api/auth/me` | Sim | Atualiza nome e idade do usuário |
+| `PATCH` | `/api/auth/me` | Sim | Atualiza nome e data de nascimento |
 
 ### Candidaturas
 
@@ -447,7 +448,7 @@ Em **Body → raw → JSON**:
 ```json
 {
   "name": "Usuário de Demonstração",
-  "age": 24,
+  "birthDate": "12/11/1997",
   "email": "demo@jobhunter.test",
   "password": "Senha@123"
 }
@@ -497,7 +498,7 @@ No Postman:
 Resposta esperada: `200 OK` com os dados do usuário. Sem token, a rota retorna
 `401 Unauthorized`.
 
-### 5. Atualizar nome e idade
+### 5. Atualizar nome e data de nascimento
 
 ```http
 PATCH http://localhost:3333/api/auth/me
@@ -510,12 +511,12 @@ Body:
 ```json
 {
   "name": "Novo Nome",
-  "age": 25
+  "birthDate": "12/11/1997"
 }
 ```
 
-Resposta esperada: `200 OK` com os dados atualizados. A idade precisa ser um
-número inteiro entre 14 e 120.
+Resposta esperada: `200 OK` com os dados atualizados. A data deve usar
+`DD/MM/AAAA`, existir no calendário e resultar em uma idade entre 14 e 120 anos.
 
 ### 6. Criar uma candidatura
 
@@ -593,7 +594,7 @@ Resposta esperada: `204 No Content`.
 - middleware rejeita tokens ausentes, inválidos ou expirados;
 - candidaturas são consultadas sempre junto do `userId`;
 - entradas são validadas com Zod;
-- nome e idade só podem ser alterados pelo usuário autenticado;
+- nome e data de nascimento só podem ser alterados pelo usuário autenticado;
 - respostas de usuário nunca incluem `passwordHash`;
 - CORS permite apenas os endereços locais usados pelo frontend;
 - o arquivo `.env` é ignorado pelo Git;
@@ -698,7 +699,7 @@ O backend possui quatro cenários automatizados:
 1. a rota `/api/health` responde corretamente;
 2. uma candidatura pode ser criada, listada, editada e excluída;
 3. as rotas de candidaturas exigem login e isolam dados por usuário;
-4. cadastro com idade, login, senha incorreta, consulta e edição do perfil funcionam.
+4. cadastro com data de nascimento, login, senha incorreta, consulta e edição do perfil funcionam.
 
 Executar:
 
@@ -737,7 +738,7 @@ Também foram aprovados:
 - [x] MySQL configurado;
 - [x] migração inicial aplicada;
 - [x] cadastro e login;
-- [x] idade no cadastro e edição de nome/idade no perfil;
+- [x] data de nascimento no cadastro, idade calculada e edição no perfil;
 - [x] rotas protegidas com JWT;
 - [x] senhas com hash bcrypt;
 - [x] candidaturas persistidas no MySQL;
@@ -807,7 +808,7 @@ Explique:
 1. cadastre ou autentique um usuário;
 2. mostre o token retornado sem compartilhá-lo;
 3. consulte `/api/auth/me`;
-4. edite nome e idade no perfil;
+4. edite nome e data de nascimento no perfil;
 5. crie uma candidatura;
 6. liste e atualize o status;
 7. abra o painel Vue e mostre a persistência.

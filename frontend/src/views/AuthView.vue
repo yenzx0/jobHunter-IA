@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, loginUser, registerUser } from '@/services/api'
+import { formatBirthDateInput, isAllowedBirthDate } from '@/utils/birth-date'
 
 type AuthMode = 'login' | 'register'
 type Locale = 'pt-BR' | 'en'
@@ -14,7 +15,7 @@ const errorMessage = ref('')
 const successMessage = ref('')
 const form = reactive({
   name: '',
-  age: null as number | null,
+  birthDate: '',
   email: '',
   password: '',
 })
@@ -37,6 +38,10 @@ function toggleLocale() {
   document.documentElement.lang = locale.value
 }
 
+function updateBirthDate(event: Event) {
+  form.birthDate = formatBirthDateInput((event.target as HTMLInputElement).value)
+}
+
 async function submit() {
   errorMessage.value = ''
   successMessage.value = ''
@@ -45,24 +50,23 @@ async function submit() {
 
   try {
     if (submittingRegistration) {
-      const age = Number(form.age)
-      if (!Number.isInteger(age) || age < 14 || age > 120) {
+      if (!isAllowedBirthDate(form.birthDate)) {
         errorMessage.value = tr(
-          'Informe uma idade entre 14 e 120 anos.',
-          'Enter an age between 14 and 120.',
+          'Informe uma data válida no formato DD/MM/AAAA. A idade deve estar entre 14 e 120 anos.',
+          'Enter a valid date in DD/MM/YYYY format. Age must be between 14 and 120.',
         )
         return
       }
 
       await registerUser({
         name: form.name,
-        age,
+        birthDate: form.birthDate,
         email: form.email,
         password: form.password,
       })
       mode.value = 'login'
       form.password = ''
-      form.age = null
+      form.birthDate = ''
       successMessage.value = tr(
         'Conta criada com sucesso! Agora informe sua senha para entrar.',
         'Account created successfully! Now enter your password to sign in.',
@@ -176,16 +180,16 @@ document.documentElement.lang = locale.value
           </label>
 
           <label v-if="isRegistering">
-            <span>{{ tr('Sua idade', 'Your age') }}</span>
+            <span>{{ tr('Data de nascimento', 'Date of birth') }}</span>
             <input
-              v-model.number="form.age"
-              name="age"
-              type="number"
+              :value="form.birthDate"
+              name="birthDate"
+              type="text"
               inputmode="numeric"
-              min="14"
-              max="120"
+              maxlength="10"
               required
-              :placeholder="tr('Ex.: 24', 'E.g. 24')"
+              placeholder="DD/MM/AAAA"
+              @input="updateBirthDate"
             />
           </label>
 

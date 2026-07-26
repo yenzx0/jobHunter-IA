@@ -7,7 +7,7 @@ export type AuthUser = {
   id: string
   name: string
   email: string
-  age: number | null
+  birthDate: string | null
   createdAt: string
   updatedAt: string
 }
@@ -98,7 +98,7 @@ async function request<T>(
 
 export async function registerUser(input: {
   name: string
-  age: number
+  birthDate: string
   email: string
   password: string
 }) {
@@ -126,7 +126,7 @@ export async function getCurrentUser() {
   return response.data
 }
 
-export async function updateCurrentUser(input: { name: string; age: number }) {
+export async function updateCurrentUser(input: { name: string; birthDate: string }) {
   const response = await request<ApiEnvelope<AuthUser>>(
     '/auth/me',
     {

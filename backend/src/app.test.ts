@@ -157,17 +157,17 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
   const baseUrl = `http://127.0.0.1:${address.port}/api/auth`
   const credentials = {
     name: 'Murilo Enzo',
-    age: 26,
+    birthDate: '12/11/1997',
     email: 'murilo@example.com',
     password: 'Senha@123',
   }
 
-  const invalidAgeResponse = await fetch(`${baseUrl}/register`, {
+  const invalidBirthDateResponse = await fetch(`${baseUrl}/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...credentials, age: 10 }),
+    body: JSON.stringify({ ...credentials, birthDate: '31/02/2010' }),
   })
-  assert.equal(invalidAgeResponse.status, 400)
+  assert.equal(invalidBirthDateResponse.status, 400)
 
   const weakPasswordResponse = await fetch(`${baseUrl}/register`, {
     method: 'POST',
@@ -185,7 +185,7 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
 
   assert.equal(registerResponse.status, 201)
   assert.equal(registerBody.data.email, credentials.email)
-  assert.equal(registerBody.data.age, credentials.age)
+  assert.match(registerBody.data.birthDate, /^1997-11-12/)
   assert.equal('passwordHash' in registerBody.data, false)
 
   const duplicateResponse = await fetch(`${baseUrl}/register`, {
@@ -230,7 +230,7 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
       authorization: `Bearer ${loginBody.data.token}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ name: 'Murilo Silva', age: 9 }),
+    body: JSON.stringify({ name: 'Murilo Silva', birthDate: '31/02/2010' }),
   })
   assert.equal(invalidProfileResponse.status, 400)
 
@@ -240,13 +240,13 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
       authorization: `Bearer ${loginBody.data.token}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ name: 'Murilo Silva', age: 27 }),
+    body: JSON.stringify({ name: 'Murilo Silva', birthDate: '20/05/1996' }),
   })
   const updateProfileBody = await updateProfileResponse.json()
 
   assert.equal(updateProfileResponse.status, 200)
   assert.equal(updateProfileBody.data.name, 'Murilo Silva')
-  assert.equal(updateProfileBody.data.age, 27)
+  assert.match(updateProfileBody.data.birthDate, /^1996-05-20/)
 
   const updatedMeResponse = await fetch(`${baseUrl}/me`, {
     headers: { authorization: `Bearer ${loginBody.data.token}` },
@@ -254,5 +254,5 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
   const updatedMeBody = await updatedMeResponse.json()
 
   assert.equal(updatedMeBody.data.name, 'Murilo Silva')
-  assert.equal(updatedMeBody.data.age, 27)
+  assert.match(updatedMeBody.data.birthDate, /^1996-05-20/)
 })

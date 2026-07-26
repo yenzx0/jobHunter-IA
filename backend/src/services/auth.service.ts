@@ -8,7 +8,7 @@ function publicUser(user: AuthUser) {
     id: user.id,
     email: user.email,
     name: user.name,
-    age: user.age,
+    birthDate: user.birthDate,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   }
@@ -20,7 +20,7 @@ export class AuthService {
     private readonly jwtSecret: string,
   ) {}
 
-  async register(input: { email: string; password: string; name: string; age: number }) {
+  async register(input: { email: string; password: string; name: string; birthDate: Date }) {
     const existingUser = await this.repository.findByEmail(input.email)
 
     if (existingUser) {
@@ -31,7 +31,7 @@ export class AuthService {
     const user = await this.repository.create({
       email: input.email,
       name: input.name,
-      age: input.age,
+      birthDate: input.birthDate,
       passwordHash,
     })
 
@@ -65,7 +65,7 @@ export class AuthService {
     return publicUser(user)
   }
 
-  async updateProfile(userId: string, input: { name: string; age: number }) {
+  async updateProfile(userId: string, input: { name: string; birthDate: Date }) {
     const user = await this.repository.update(userId, input)
 
     if (!user) {
