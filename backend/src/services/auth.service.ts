@@ -1,0 +1,65 @@
+import bcrypt from 'bcryptjs'
+import jwt from 'jsonwebtoken'
+import { HttpError } from '../errors/http-error.js'
+import type { AuthRepository, AuthUser } from '../repositories/auth.repository.js'
+
+function publicUser(user: AuthUser) {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  }
+}
+
+export class AuthService {
+  constructor(
+    private readonly repository: AuthRepository,
+    private readonly jwtSecret: string,
+  ) {}
+
+  async register(input: { email: string; password: string; name: string }) {
+    const existingUser = await this.repository.findByEmail(input.email)
+
+    if (existingUser) {
+      throw new HttpError(409, 'Este e-mail já está em uso.', 'EMAIL_IN_USE')
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 12)
+    const user = await this.repository.create({
+      email: input.email,
+      name: input.name,
+      passwordHash,
+    })
+
+    return publicUser(user)
+  }
+
+  async login(input: { email: string; password: string }) {
+    const user = await this.repository.findByEmail(input.email)
+    const validPassword = user ? await bcrypt.compare(input.password, user.passwordHash) : false
+
+    if (!user || !validPassword) {
+      throw new HttpError(401, 'E-mail ou senha incorretos.', 'INVALID_CREDENTIALS')
+    }
+
+    const token = jwt.sign({ userId: user.id }, this.jwtSecret, {
+      expiresIn: '1h',
+      issuer: 'jobhunter-ai',
+      audience: 'jobhunter-ai-web',
+    })
+
+    return { token, user: publicUser(user) }
+  }
+
+  async me(userId: string) {
+    const user = await this.repository.findById(userId)
+
+    if (!user) {
+      throw new HttpError(404, 'Usuário não encontrado.', 'USER_NOT_FOUND')
+    }
+
+    return publicUser(user)
+  }
+}

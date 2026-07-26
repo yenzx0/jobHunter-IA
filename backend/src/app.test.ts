@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AddressInfo } from 'node:net'
 import { createApp } from './app.js'
+import { InMemoryAuthRepository } from './repositories/in-memory-auth.repository.js'
+import { AuthService } from './services/auth.service.js'
 
 test('GET /api/health informa que o backend está funcionando', async (context) => {
   const server = createApp().listen(0)
@@ -86,4 +88,77 @@ test('API permite cadastrar, listar, editar e excluir uma candidatura', async (c
     body: JSON.stringify({ status: 'Salva' }),
   })
   assert.equal(missingResponse.status, 404)
+})
+
+test('autenticação permite cadastro, login e acesso protegido', async (context) => {
+  const jwtSecret = 'segredo-de-teste-com-mais-de-32-caracteres'
+  const authService = new AuthService(new InMemoryAuthRepository(), jwtSecret)
+  const server = createApp({ authService, jwtSecret }).listen(0)
+  context.after(() => server.close())
+
+  await new Promise<void>((resolve) => {
+    server.once('listening', resolve)
+  })
+
+  const address = server.address() as AddressInfo
+  const baseUrl = `http://127.0.0.1:${address.port}/api/auth`
+  const credentials = {
+    name: 'Murilo Enzo',
+    email: 'murilo@example.com',
+    password: 'Senha@123',
+  }
+
+  const weakPasswordResponse = await fetch(`${baseUrl}/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...credentials, password: 'fraca' }),
+  })
+  assert.equal(weakPasswordResponse.status, 400)
+
+  const registerResponse = await fetch(`${baseUrl}/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(credentials),
+  })
+  const registerBody = await registerResponse.json()
+
+  assert.equal(registerResponse.status, 201)
+  assert.equal(registerBody.data.email, credentials.email)
+  assert.equal('passwordHash' in registerBody.data, false)
+
+  const duplicateResponse = await fetch(`${baseUrl}/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(credentials),
+  })
+  assert.equal(duplicateResponse.status, 409)
+
+  const wrongLoginResponse = await fetch(`${baseUrl}/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: credentials.email, password: 'Errada@123' }),
+  })
+  assert.equal(wrongLoginResponse.status, 401)
+
+  const loginResponse = await fetch(`${baseUrl}/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: credentials.email, password: credentials.password }),
+  })
+  const loginBody = await loginResponse.json()
+
+  assert.equal(loginResponse.status, 200)
+  assert.ok(loginBody.data.token)
+
+  const unauthorizedResponse = await fetch(`${baseUrl}/me`)
+  assert.equal(unauthorizedResponse.status, 401)
+
+  const meResponse = await fetch(`${baseUrl}/me`, {
+    headers: { authorization: `Bearer ${loginBody.data.token}` },
+  })
+  const meBody = await meResponse.json()
+
+  assert.equal(meResponse.status, 200)
+  assert.equal(meBody.data.name, credentials.name)
+  assert.equal('passwordHash' in meBody.data, false)
 })

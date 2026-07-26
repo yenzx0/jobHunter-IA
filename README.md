@@ -143,6 +143,10 @@ Atualmente, `frontend/` e a base inicial de `backend/` existem.
 - Vitest e Vue Test Utils;
 - Playwright disponível apenas na configuração inicial de testes;
 - Node.js, Express e CORS no backend;
+- Prisma ORM e MySQL para persistência planejada;
+- bcrypt para proteção de senhas;
+- JWT para autenticação;
+- Zod para validação dos dados da API;
 - Git para controle de versão.
 
 ## Requisitos
@@ -209,6 +213,24 @@ Instale as dependências:
 npm.cmd install
 ```
 
+Crie seu arquivo local de configuração a partir do exemplo:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Abra o novo `.env` e substitua `SUA_SENHA` pela senha do seu MySQL. Troque
+também `JWT_SECRET` por uma chave longa e exclusiva. Esse arquivo é ignorado
+pelo Git e nunca deve ser publicado.
+
+Crie no MySQL um banco vazio chamado `jobhunter_ai`. Depois gere o cliente e
+execute a primeira migração:
+
+```powershell
+npm.cmd run prisma:generate
+npm.cmd run prisma:migrate -- --name init
+```
+
 Inicie a API em desenvolvimento:
 
 ```powershell
@@ -234,10 +256,36 @@ desenvolvimento.
 | `POST` | `/api/applications` | Cadastra uma candidatura |
 | `PATCH` | `/api/applications/:id` | Atualiza campos de uma candidatura |
 | `DELETE` | `/api/applications/:id` | Exclui uma candidatura |
+| `POST` | `/api/auth/register` | Registra um usuário |
+| `POST` | `/api/auth/login` | Autentica e devolve um JWT |
+| `GET` | `/api/auth/me` | Retorna o usuário autenticado |
 
 Por enquanto, a API armazena os dados apenas na memória do processo. Todos os
 registros são apagados quando o backend é reiniciado. Essa limitação é
 intencional até a escolha e configuração do banco de dados.
+
+### Arquitetura do backend
+
+O backend segue a separação em camadas usada como referência no projeto
+[Velten1/auth-api](https://github.com/Velten1/auth-api):
+
+```text
+routes
+  └── controllers
+        └── services
+              └── repositories
+                    └── Prisma / MySQL
+```
+
+- rotas definem os endereços da API;
+- controllers traduzem requisições e respostas HTTP;
+- services concentram regras de negócio;
+- repositories isolam o acesso aos dados;
+- middleware protege rotas usando JWT;
+- validators verificam os dados recebidos.
+
+A implementação foi adaptada para TypeScript, Prisma moderno, Zod, testes
+isolados e respostas de erro consistentes.
 
 ## Estado atual
 
@@ -257,6 +305,10 @@ intencional até a escolha e configuração do banco de dados.
 - [x] base do backend Node.js com Express;
 - [x] rota de diagnóstico e teste automatizado da API;
 - [x] API temporária de candidaturas com validação;
+- [x] arquitetura em camadas inspirada no `Velten1/auth-api`;
+- [x] cadastro, login e rota autenticada com testes;
+- [x] modelos Prisma de usuário e candidatura;
+- [ ] configuração local do MySQL e primeira migração;
 - [ ] integração entre frontend e API;
 - [ ] banco de dados;
 - [ ] autenticação;
@@ -268,8 +320,8 @@ intencional até a escolha e configuração do banco de dados.
 1. Criar a identidade visual e a página inicial.
 2. Modelar as telas e os dados do painel de candidaturas.
 3. Criar o backend em Node.js.
-4. Escolher e integrar o banco de dados.
-5. Implementar autenticação e proteção de dados.
+4. Configurar e integrar o banco de dados MySQL.
+5. Conectar a autenticação ao frontend.
 6. Integrar recursos de inteligência artificial.
 7. Criar testes automatizados.
 8. Avaliar automações de sites caso a caso.

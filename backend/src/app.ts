@@ -1,8 +1,15 @@
 import cors from 'cors'
 import express from 'express'
 import { createApplicationsRouter } from './applications.js'
+import { createAuthRouter } from './routes/auth.routes.js'
+import type { AuthService } from './services/auth.service.js'
 
-export function createApp() {
+type AppOptions = {
+  authService?: AuthService
+  jwtSecret?: string
+}
+
+export function createApp(options: AppOptions = {}) {
   const app = express()
 
   app.disable('x-powered-by')
@@ -22,6 +29,9 @@ export function createApp() {
   })
 
   app.use('/api/applications', createApplicationsRouter())
+  if (options.authService && options.jwtSecret) {
+    app.use('/api/auth', createAuthRouter(options.authService, options.jwtSecret))
+  }
 
   app.use((_request, response) => {
     response.status(404).json({
