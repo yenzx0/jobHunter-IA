@@ -208,7 +208,7 @@ visualizar a aplicação.
 - [x] temas claro e escuro com preferência salva no navegador;
 - [x] interface em português e inglês;
 - [x] cadastro de candidaturas com validação e armazenamento local provisório;
-- [ ] edição e exclusão de candidaturas;
+- [x] edição e exclusão de candidaturas locais com confirmação;
 - [ ] backend Node.js;
 - [ ] banco de dados;
 - [ ] autenticação;

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
-import type { ApplicationDraft, ApplicationStatus, WorkMode } from '@/types/application'
+import type { Application, ApplicationDraft, ApplicationStatus, WorkMode } from '@/types/application'
 
 const props = defineProps<{
   locale: 'pt-BR' | 'en'
+  application?: Application | null
 }>()
 
 const emit = defineEmits<{
@@ -12,13 +13,13 @@ const emit = defineEmits<{
 }>()
 
 const form = reactive<ApplicationDraft>({
-  company: '',
-  role: '',
-  location: '',
-  mode: 'Remoto',
-  status: 'Salva',
-  jobUrl: '',
-  notes: '',
+  company: props.application?.company || '',
+  role: props.application?.role || '',
+  location: props.application?.location || '',
+  mode: props.application?.mode || 'Remoto',
+  status: props.application?.status || 'Salva',
+  jobUrl: props.application?.jobUrl || '',
+  notes: props.application?.notes || '',
 })
 
 type RequiredField = 'company' | 'role' | 'location' | 'jobUrl'
@@ -72,9 +73,11 @@ function submitForm() {
     >
       <div class="form-modal-header">
         <div>
-          <p class="eyebrow">{{ tr('NOVA OPORTUNIDADE', 'NEW OPPORTUNITY') }}</p>
+          <p class="eyebrow">
+            {{ props.application ? tr('EDITAR OPORTUNIDADE', 'EDIT OPPORTUNITY') : tr('NOVA OPORTUNIDADE', 'NEW OPPORTUNITY') }}
+          </p>
           <h2 id="application-form-title">
-            {{ tr('Adicionar candidatura', 'Add application') }}
+            {{ props.application ? tr('Editar candidatura', 'Edit application') : tr('Adicionar candidatura', 'Add application') }}
           </h2>
           <p>
             {{
@@ -139,7 +142,7 @@ function submitForm() {
           <small v-if="errors.location" id="location-error" class="field-error">{{ errors.location }}</small>
         </label>
 
-        <label class="form-field" :class="{ 'has-error': errors.jobUrl }">
+        <label class="form-field">
           <span>{{ tr('Modalidade', 'Work mode') }} <b>*</b></span>
           <select v-model="form.mode" name="mode" required>
             <option value="Remoto">{{ tr('Remoto', 'Remote') }}</option>
@@ -157,7 +160,7 @@ function submitForm() {
           </select>
         </label>
 
-        <label class="form-field">
+        <label class="form-field" :class="{ 'has-error': errors.jobUrl }">
           <span>{{ tr('Link da vaga', 'Job link') }}</span>
           <input
             v-model.trim="form.jobUrl"
@@ -205,7 +208,7 @@ function submitForm() {
             {{ tr('Cancelar', 'Cancel') }}
           </button>
           <button class="primary-button" type="submit">
-            {{ tr('Salvar candidatura', 'Save application') }}
+            {{ props.application ? tr('Salvar alterações', 'Save changes') : tr('Salvar candidatura', 'Save application') }}
           </button>
         </div>
       </form>

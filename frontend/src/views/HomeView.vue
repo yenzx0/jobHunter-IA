@@ -57,6 +57,11 @@ const activeFilter = ref<'Todas' | ApplicationStatus>('Todas')
 const showNotice = ref(false)
 const showApplicationForm = ref(false)
 const showSuccessToast = ref(false)
+const editingApplication = ref<Application | null>(null)
+const activeActionsId = ref<string | null>(null)
+const pendingDelete = ref<Application | null>(null)
+const toastTitle = ref('')
+const toastMessage = ref('')
 const locale = ref<Locale>((localStorage.getItem('jobhunter-locale') as Locale) || 'pt-BR')
 const theme = ref<Theme>((localStorage.getItem('jobhunter-theme') as Theme) || 'light')
 const isThemeChanging = ref(false)
@@ -129,6 +134,23 @@ function createInitials(company: string) {
 }
 
 function saveApplication(draft: ApplicationDraft) {
+  if (editingApplication.value) {
+    const editedId = editingApplication.value.id
+    localApplications.value = localApplications.value.map((application) =>
+      application.id === editedId
+        ? {
+            ...application,
+            ...draft,
+            initials: createInitials(draft.company),
+            updated: 'Agora',
+          }
+        : application,
+    )
+    showToast(
+      tr('Candidatura atualizada!', 'Application updated!'),
+      tr('As alterações já aparecem na sua lista.', 'Your changes are now visible in the list.'),
+    )
+  } else {
   const newApplication: Application = {
     ...draft,
     id: crypto.randomUUID(),
@@ -137,12 +159,70 @@ function saveApplication(draft: ApplicationDraft) {
   }
 
   localApplications.value.unshift(newApplication)
-  localStorage.setItem(storageKey, JSON.stringify(localApplications.value))
+    showToast(
+      tr('Candidatura salva!', 'Application saved!'),
+      tr('Ela já aparece no topo da sua lista.', 'It is now at the top of your list.'),
+    )
+  }
+
+  persistLocalApplications()
   showApplicationForm.value = false
+  editingApplication.value = null
+}
+
+function persistLocalApplications() {
+  localStorage.setItem(storageKey, JSON.stringify(localApplications.value))
+}
+
+function showToast(title: string, message: string) {
+  toastTitle.value = title
+  toastMessage.value = message
   showSuccessToast.value = true
   window.setTimeout(() => {
     showSuccessToast.value = false
   }, 3500)
+}
+
+function openNewApplication() {
+  editingApplication.value = null
+  showApplicationForm.value = true
+}
+
+function isLocalApplication(applicationId: string) {
+  return localApplications.value.some((application) => application.id === applicationId)
+}
+
+function toggleApplicationActions(application: Application) {
+  if (!isLocalApplication(application.id)) {
+    openDemoNotice()
+    return
+  }
+  activeActionsId.value = activeActionsId.value === application.id ? null : application.id
+}
+
+function editApplication(application: Application) {
+  editingApplication.value = application
+  activeActionsId.value = null
+  showApplicationForm.value = true
+}
+
+function requestDeleteApplication(application: Application) {
+  pendingDelete.value = application
+  activeActionsId.value = null
+}
+
+function deleteApplication() {
+  if (!pendingDelete.value) return
+
+  localApplications.value = localApplications.value.filter(
+    (application) => application.id !== pendingDelete.value?.id,
+  )
+  persistLocalApplications()
+  pendingDelete.value = null
+  showToast(
+    tr('Candidatura excluída.', 'Application deleted.'),
+    tr('Ela foi removida deste navegador.', 'It was removed from this browser.'),
+  )
 }
 
 function toggleTheme() {
@@ -238,7 +318,7 @@ document.documentElement.lang = locale.value
           >
             <span aria-hidden="true">{{ theme === 'light' ? '☾' : '☀' }}</span>
           </button>
-          <button class="primary-button" type="button" @click="showApplicationForm = true">
+          <button class="primary-button" type="button" @click="openNewApplication">
             <span aria-hidden="true">＋</span> {{ tr('Nova candidatura', 'New application') }}
           </button>
         </div>
@@ -331,7 +411,24 @@ document.documentElement.lang = locale.value
               {{ translateStatus(application.status) }}
             </span>
             <small>{{ translateUpdated(application.updated) }}</small>
-            <button type="button" :aria-label="tr('Mais opções', 'More options')">⋯</button>
+            <div class="row-actions">
+              <button
+                type="button"
+                :aria-label="tr('Mais opções', 'More options')"
+                :aria-expanded="activeActionsId === application.id"
+                @click="toggleApplicationActions(application)"
+              >
+                ⋯
+              </button>
+              <div v-if="activeActionsId === application.id" class="actions-menu">
+                <button type="button" @click="editApplication(application)">
+                  <span aria-hidden="true">✎</span> {{ tr('Editar', 'Edit') }}
+                </button>
+                <button class="danger-action" type="button" @click="requestDeleteApplication(application)">
+                  <span aria-hidden="true">⌫</span> {{ tr('Excluir', 'Delete') }}
+                </button>
+              </div>
+            </div>
           </article>
           <div v-if="filteredApplications.length === 0" class="empty-state">
             <span aria-hidden="true">☁</span>
@@ -382,17 +479,41 @@ document.documentElement.lang = locale.value
     <ApplicationForm
       v-if="showApplicationForm"
       :locale="locale"
-      @close="showApplicationForm = false"
+      :application="editingApplication"
+      @close="showApplicationForm = false; editingApplication = null"
       @submit="saveApplication"
     />
 
     <div v-if="showSuccessToast" class="success-toast" role="status" aria-live="polite">
       <span aria-hidden="true">✓</span>
       <div>
-        <strong>{{ tr('Candidatura salva!', 'Application saved!') }}</strong>
-        <small>{{ tr('Ela já aparece no topo da sua lista.', 'It is now at the top of your list.') }}</small>
+        <strong>{{ toastTitle }}</strong>
+        <small>{{ toastMessage }}</small>
       </div>
       <button type="button" :aria-label="tr('Fechar aviso', 'Close notification')" @click="showSuccessToast = false">×</button>
+    </div>
+
+    <div v-if="pendingDelete" class="modal-backdrop" @click.self="pendingDelete = null">
+      <section class="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title">
+        <span class="danger-icon" aria-hidden="true">!</span>
+        <p class="eyebrow">{{ tr('CONFIRMAR EXCLUSÃO', 'CONFIRM DELETION') }}</p>
+        <h2 id="delete-title">{{ tr('Excluir esta candidatura?', 'Delete this application?') }}</h2>
+        <p>
+          {{ tr('A candidatura para', 'The application for') }}
+          <strong>{{ pendingDelete.role }}</strong>
+          {{ tr('na empresa', 'at') }}
+          <strong>{{ pendingDelete.company }}</strong>
+          {{ tr('será removida deste navegador.', 'will be removed from this browser.') }}
+        </p>
+        <div class="form-actions">
+          <button class="secondary-button" type="button" @click="pendingDelete = null">
+            {{ tr('Cancelar', 'Cancel') }}
+          </button>
+          <button class="danger-button" type="button" @click="deleteApplication">
+            {{ tr('Sim, excluir', 'Yes, delete') }}
+          </button>
+        </div>
+      </section>
     </div>
 
     <div v-if="showNotice" class="modal-backdrop" @click.self="showNotice = false">

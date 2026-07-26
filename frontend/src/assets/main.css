@@ -87,7 +87,12 @@
 .status-pill { min-width: 78px; padding: 6px 9px; border-radius: 20px; text-align: center; font-size: 9px; font-weight: 800; }
 .status-pill.entrevista { color: #a46420; background: #fff0d8; }.status-pill.candidatado { color: #5c46a0; background: #ede7fa; }.status-pill.salva { color: #49739d; background: #e6f0f7; }
 .application-row > small { color: #a29ba9; font-size: 9px; white-space: nowrap; }
-.application-row > button { border: 0; color: #9c94a5; background: none; font-size: 18px; cursor: pointer; }
+.row-actions { position: relative; }
+.row-actions > button { border: 0; color: #9c94a5; background: none; font-size: 18px; cursor: pointer; }
+.actions-menu { position: absolute; z-index: 8; top: 28px; right: 0; width: 130px; padding: 6px; display: grid; gap: 2px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); box-shadow: 0 14px 35px rgba(35,21,49,.18); }
+.actions-menu button { padding: 8px 9px; display: flex; gap: 8px; align-items: center; border: 0; border-radius: 7px; color: var(--ink); background: transparent; font-size: 10px; text-align: left; cursor: pointer; }
+.actions-menu button:hover { background: var(--lavender); }
+.actions-menu button.danger-action { color: #c44769; }
 .empty-state { padding: 40px; display: grid; justify-items: center; color: var(--muted); text-align: center; }.empty-state > span { font-size: 30px; }.empty-state p { margin: 3px; font-size: 12px; }
 .bottom-grid { margin-top: 18px; display: grid; grid-template-columns: 1.1fr .9fr; gap: 18px; }
 .next-step, .weekly-note { padding: 23px; }
@@ -179,6 +184,13 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
 .success-toast strong { font-size: 12px; }
 .success-toast small { color: #5e7c6e; font-size: 10px; }
 .success-toast > button { border: 0; color: #5e7c6e; background: transparent; font-size: 20px; cursor: pointer; }
+.confirm-modal { width: min(420px, 100%); padding: 30px; border: 1px solid var(--line); border-radius: 24px; color: var(--ink); background: var(--surface); box-shadow: 0 30px 90px rgba(19,9,32,.32); }
+.confirm-modal h2 { margin: 0; font-family: Georgia,serif; font-size: 26px; }
+.confirm-modal > p:not(.eyebrow) { margin: 12px 0 24px; color: var(--muted); font-size: 12px; }
+.confirm-modal > p strong { color: var(--ink); }
+.danger-icon { width: 42px; height: 42px; margin-bottom: 17px; display: grid; place-items: center; border-radius: 13px; color: #b83e60; background: #fbe8ed; font-size: 19px; font-weight: 900; }
+.danger-button { padding: 10px 17px; border: 0; border-radius: 12px; color: #fff; background: #bd4164; font-weight: 750; cursor: pointer; }
+.danger-button:hover { background: #a93255; }
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(12px) scale(.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -216,6 +228,10 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
 .theme-dark .filters button.active { color: #d0afea; background: #33283e; box-shadow: none; }
 .theme-dark .application-row { border-color: #352d3e; }
 .theme-dark .application-row > button { color: #b5a9c1; }
+.theme-dark .row-actions > button { color: #b5a9c1; }
+.theme-dark .actions-menu,
+.theme-dark .confirm-modal { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.theme-dark .danger-icon { color: #ef8da7; background: #472535; }
 .theme-dark .company-logo { border-color: #453850; color: #c7a1e7; background: linear-gradient(145deg,#30263a,#251d2d); }
 .theme-dark .ghost-orbit::before,
 .theme-dark .ghost-orbit::after { border-color: #4a3b59; }
@@ -307,7 +323,7 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
   .search { max-width: none; }
   .filters { overflow-x: auto; }
   .application-row { grid-template-columns: auto 1fr auto; padding: 12px 0; }
-  .application-meta, .application-row > small, .application-row > button { display: none; }
+  .application-meta, .application-row > small { display: none; }
 }
 @media (max-width: 480px) {
   .primary-button { padding: 10px 12px; font-size: 11px; }
