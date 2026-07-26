@@ -34,11 +34,15 @@ candidaturas sem misturar seus dados com os de outros usuários.
 ## O que já funciona
 
 - painel responsivo de candidaturas;
-- páginas próprias para candidaturas, vagas salvas e perfil;
+- páginas próprias para candidaturas, vagas salvas, análise IA e perfil;
+- barra de navegação inferior fixa no celular;
 - temas claro e escuro com transição animada;
 - interface em português e inglês;
 - cadastro e login de usuários;
 - cadastro de data de nascimento, cálculo de idade e edição no perfil;
+- perfil profissional com objetivos, localização, habilidades, experiência e links;
+- envio protegido de um currículo PDF de até 5 MB por usuário;
+- fila autenticada de vagas enviadas para análise;
 - senhas protegidas com hash bcrypt;
 - sessão autenticada com JWT;
 - criação, listagem, edição e exclusão de candidaturas;
@@ -48,8 +52,9 @@ candidaturas sem misturar seus dados com os de outros usuários.
 - validação dos dados no frontend e no backend;
 - testes automatizados da API.
 
-As automações de sites e os recursos de inteligência artificial ainda não foram
-implementados.
+A conexão externa com a OpenAI e as automações de sites ainda não foram
+ativadas. A interface e a fila de vagas para análise já estão preparadas sem
+exibir resultados simulados.
 
 ## Etapas realizadas
 
@@ -76,6 +81,10 @@ implementados.
 20. Registro incremental das etapas no histórico do Git.
 21. Criação das páginas de candidaturas, vagas salvas e perfil.
 22. Inclusão da data de nascimento no cadastro e edição autenticada do perfil.
+23. Criação da barra inferior fixa para navegação no celular.
+24. Ampliação do perfil com informações profissionais.
+25. Implementação do envio, download, substituição e exclusão do currículo.
+26. Criação da aba Análise IA e da fila persistente de vagas.
 
 ## Identidade visual
 
@@ -143,7 +152,7 @@ dependências e testes isolados.
 
 ## Modelo de dados
 
-O banco possui atualmente duas entidades principais:
+O banco possui quatro entidades principais:
 
 ```text
 User
@@ -152,11 +161,17 @@ User
 ├── birthDate
 ├── email (único)
 ├── passwordHash
+├── desiredRole
+├── city
+├── bio
+├── skills
+├── experienceSummary
+├── workPreference
+├── linkedinUrl
+├── githubUrl
 ├── createdAt
 └── updatedAt
-      |
-      | 1 usuário possui várias candidaturas
-      v
+
 Application
 ├── id
 ├── company
@@ -169,11 +184,29 @@ Application
 ├── userId
 ├── createdAt
 └── updatedAt
+
+Resume
+├── originalName
+├── mimeType
+├── size
+├── data
+├── userId (único)
+└── updatedAt
+
+VacancyAnalysis
+├── role
+├── company
+├── jobUrl
+├── description
+├── status
+├── result
+├── userId
+└── createdAt
 ```
 
-O relacionamento utiliza uma chave estrangeira `userId`. Se um usuário for
-removido futuramente, suas candidaturas relacionadas também poderão ser
-removidas pelo comportamento `ON DELETE CASCADE`.
+Os relacionamentos utilizam a chave estrangeira `userId`. Cada usuário possui
+no máximo um currículo e pode ter várias candidaturas e análises. A exclusão do
+usuário também remove seus dados relacionados por `ON DELETE CASCADE`.
 
 ## Estrutura das pastas
 
@@ -385,7 +418,7 @@ Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona pa
 | `POST` | `/api/auth/register` | Não | Cria um usuário |
 | `POST` | `/api/auth/login` | Não | Valida credenciais e devolve um JWT |
 | `GET` | `/api/auth/me` | Sim | Retorna o usuário da sessão |
-| `PATCH` | `/api/auth/me` | Sim | Atualiza nome e data de nascimento |
+| `PATCH` | `/api/auth/me` | Sim | Atualiza dados pessoais e profissionais |
 
 ### Candidaturas
 
@@ -395,6 +428,23 @@ Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona pa
 | `POST` | `/api/applications` | Sim | Cria uma candidatura |
 | `PATCH` | `/api/applications/:id` | Sim | Atualiza uma candidatura do usuário |
 | `DELETE` | `/api/applications/:id` | Sim | Exclui uma candidatura do usuário |
+
+### Currículo
+
+| Método | Rota | Autenticação | Finalidade |
+| --- | --- | --- | --- |
+| `GET` | `/api/resume` | Sim | Consulta os dados do currículo |
+| `POST` | `/api/resume` | Sim | Envia ou substitui um PDF de até 5 MB |
+| `GET` | `/api/resume/download` | Sim | Baixa o currículo do usuário |
+| `DELETE` | `/api/resume` | Sim | Exclui o currículo |
+
+### Análises de vagas
+
+| Método | Rota | Autenticação | Finalidade |
+| --- | --- | --- | --- |
+| `GET` | `/api/analyses` | Sim | Lista as vagas enviadas pelo usuário |
+| `POST` | `/api/analyses` | Sim | Adiciona uma vaga à fila de análise |
+| `DELETE` | `/api/analyses/:id` | Sim | Remove uma vaga da fila |
 
 Nas rotas protegidas, o frontend envia:
 
@@ -622,6 +672,7 @@ Resposta esperada: `204 No Content`.
 | `npm.cmd run build` | Gera o JavaScript de produção |
 | `npm.cmd test` | Executa os testes automatizados |
 | `npm.cmd run db:check` | Confirma a conexão com o MySQL sem alterar dados |
+| `npm.cmd run features:check` | Testa perfil, currículo e fila de análise com limpeza automática |
 | `npm.cmd run prisma:generate` | Atualiza o cliente Prisma |
 | `npm.cmd run prisma:migrate` | Cria ou aplica migrações em desenvolvimento |
 | `npm.cmd run prisma:studio` | Abre uma interface para visualizar o banco |
@@ -725,6 +776,10 @@ Também foram aprovados:
 - conexão Prisma com o MySQL;
 - saúde e proteção da API em execução;
 - cadastro, login e autenticação pelo Postman.
+- perfil profissional salvo no MySQL;
+- envio e download autenticado de currículo PDF;
+- criação e listagem de vagas na fila de análise;
+- limpeza automática dos registros usados na verificação.
 
 ## Estado atual
 
@@ -744,22 +799,23 @@ Também foram aprovados:
 - [x] candidaturas persistidas no MySQL;
 - [x] integração entre frontend e backend;
 - [x] testes de autenticação e isolamento por usuário;
+- [x] perfil profissional;
+- [x] currículo PDF protegido por usuário;
+- [x] aba Análise IA e fila persistente de vagas;
 - [ ] recuperação de senha;
-- [ ] perfil profissional;
 - [ ] histórico das mudanças de etapa;
-- [ ] integração com inteligência artificial;
+- [ ] processamento das vagas pela OpenAI;
 - [ ] automações responsáveis com Playwright;
 - [ ] publicação em ambiente de produção.
 
 ## Próximas etapas
 
-1. testar cadastro e candidatura pela interface;
-2. adicionar recuperação de senha e sessões mais completas;
-3. ampliar o perfil profissional com habilidades, experiência e preferências;
+1. configurar a chave da OpenAI somente no ambiente do backend;
+2. processar a fila e salvar a análise estruturada de cada vaga;
+3. adicionar recuperação de senha e sessões mais completas;
 4. criar histórico e métricas reais do funil;
-5. integrar IA com consentimento e transparência;
-6. avaliar automações com Playwright somente para ações autorizadas;
-7. preparar a publicação com banco e segredos de produção.
+5. avaliar automações com Playwright somente para ações autorizadas;
+6. preparar a publicação com banco, arquivos e segredos de produção.
 
 ## Princípios
 

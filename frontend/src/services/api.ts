@@ -8,6 +8,37 @@ export type AuthUser = {
   name: string
   email: string
   birthDate: string | null
+  desiredRole: string | null
+  city: string | null
+  bio: string | null
+  skills: string | null
+  experienceSummary: string | null
+  workPreference: string | null
+  linkedinUrl: string | null
+  githubUrl: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type ResumeMetadata = {
+  id: string
+  originalName: string
+  mimeType: string
+  size: number
+  createdAt: string
+  updatedAt: string
+}
+
+export type VacancyAnalysis = {
+  id: string
+  role: string
+  company: string
+  jobUrl: string | null
+  description: string
+  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
+  result: unknown
+  error: string | null
+  userId: string
   createdAt: string
   updatedAt: string
 }
@@ -56,7 +87,7 @@ async function request<T>(
   const headers = new Headers(options.headers)
   headers.set('accept', 'application/json')
 
-  if (options.body) {
+  if (options.body && !(options.body instanceof FormData)) {
     headers.set('content-type', 'application/json')
   }
 
@@ -126,7 +157,18 @@ export async function getCurrentUser() {
   return response.data
 }
 
-export async function updateCurrentUser(input: { name: string; birthDate: string }) {
+export async function updateCurrentUser(input: {
+  name: string
+  birthDate: string
+  desiredRole: string
+  city: string
+  bio: string
+  skills: string
+  experienceSummary: string
+  workPreference: string
+  linkedinUrl: string
+  githubUrl: string
+}) {
   const response = await request<ApiEnvelope<AuthUser>>(
     '/auth/me',
     {
@@ -169,4 +211,71 @@ export async function updateApplication(id: string, input: ApplicationDraft) {
 
 export async function removeApplication(id: string) {
   await request<null>(`/applications/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function getResume() {
+  const response = await request<ApiEnvelope<ResumeMetadata | null>>('/resume', {}, true)
+  return response.data
+}
+
+export async function uploadResume(file: File) {
+  const formData = new FormData()
+  formData.append('resume', file)
+  const response = await request<ApiEnvelope<ResumeMetadata>>(
+    '/resume',
+    {
+      method: 'POST',
+      body: formData,
+    },
+    true,
+  )
+  return response.data
+}
+
+export async function removeResume() {
+  await request<null>('/resume', { method: 'DELETE' }, true)
+}
+
+export async function downloadResume() {
+  const token = getAuthToken()
+  const response = await fetch(`${API_BASE_URL}/resume/download`, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  })
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearAuthToken()
+      window.dispatchEvent(new CustomEvent('jobhunter:unauthorized'))
+    }
+    const body = await response.json().catch(() => null) as ApiErrorBody | null
+    throw new ApiError(body?.error || 'Não foi possível baixar o currículo.', response.status)
+  }
+
+  return response.blob()
+}
+
+export async function listAnalyses() {
+  const response = await request<ApiEnvelope<VacancyAnalysis[]>>('/analyses', {}, true)
+  return response.data
+}
+
+export async function createAnalysis(input: {
+  role: string
+  company: string
+  jobUrl: string
+  description: string
+}) {
+  const response = await request<ApiEnvelope<VacancyAnalysis>>(
+    '/analyses',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+    true,
+  )
+  return response.data
+}
+
+export async function removeAnalysis(id: string) {
+  await request<null>(`/analyses/${id}`, { method: 'DELETE' }, true)
 }

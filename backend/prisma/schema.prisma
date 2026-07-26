@@ -8,14 +8,24 @@ datasource db {
 }
 
 model User {
-  id           String        @id @default(uuid())
-  email        String        @unique @db.VarChar(191)
-  name         String        @db.VarChar(120)
-  birthDate    DateTime?     @db.Date
-  passwordHash String        @db.VarChar(255)
-  applications Application[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id                String            @id @default(uuid())
+  email             String            @unique @db.VarChar(191)
+  name              String            @db.VarChar(120)
+  birthDate         DateTime?         @db.Date
+  passwordHash      String            @db.VarChar(255)
+  desiredRole       String?           @db.VarChar(160)
+  city              String?           @db.VarChar(160)
+  bio               String?           @db.Text
+  skills            String?           @db.Text
+  experienceSummary String?           @db.Text
+  workPreference    String?           @db.VarChar(30)
+  linkedinUrl       String?           @db.VarChar(500)
+  githubUrl         String?           @db.VarChar(500)
+  applications      Application[]
+  resume            Resume?
+  vacancyAnalyses   VacancyAnalysis[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 }
 
 model Application {
@@ -33,5 +43,35 @@ model Application {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+  @@index([userId, status])
+}
+
+model Resume {
+  id           String   @id @default(uuid())
+  originalName String   @db.VarChar(255)
+  mimeType     String   @db.VarChar(100)
+  size         Int
+  data         Bytes    @db.LongBlob
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model VacancyAnalysis {
+  id          String   @id @default(uuid())
+  role        String   @db.VarChar(160)
+  company     String   @db.VarChar(120)
+  jobUrl      String?  @db.VarChar(2048)
+  description String   @db.Text
+  status      String   @default("PENDING") @db.VarChar(30)
+  result      Json?
+  error       String?  @db.Text
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId, createdAt])
   @@index([userId, status])
 }

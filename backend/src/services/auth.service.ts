@@ -9,6 +9,14 @@ function publicUser(user: AuthUser) {
     email: user.email,
     name: user.name,
     birthDate: user.birthDate,
+    desiredRole: user.desiredRole,
+    city: user.city,
+    bio: user.bio,
+    skills: user.skills,
+    experienceSummary: user.experienceSummary,
+    workPreference: user.workPreference,
+    linkedinUrl: user.linkedinUrl,
+    githubUrl: user.githubUrl,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   }
@@ -65,7 +73,21 @@ export class AuthService {
     return publicUser(user)
   }
 
-  async updateProfile(userId: string, input: { name: string; birthDate: Date }) {
+  async updateProfile(
+    userId: string,
+    input: {
+      name: string
+      birthDate: Date
+      desiredRole?: string | null
+      city?: string | null
+      bio?: string | null
+      skills?: string | null
+      experienceSummary?: string | null
+      workPreference?: string | null
+      linkedinUrl?: string | null
+      githubUrl?: string | null
+    },
+  ) {
     const user = await this.repository.update(userId, input)
 
     if (!user) {

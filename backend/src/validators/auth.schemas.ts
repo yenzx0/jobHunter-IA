@@ -57,9 +57,37 @@ export const registerSchema = z.object({
     .regex(/[!@#$%^&*(),.?":{}|<>]/, 'A senha precisa conter um caractere especial.'),
 })
 
+const optionalText = (maximum: number) =>
+  z
+    .string()
+    .trim()
+    .max(maximum)
+    .optional()
+    .transform((value) => value === undefined ? undefined : value || null)
+
+const optionalUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((value) => !value || URL.canParse(value), 'Informe uma URL válida.')
+  .optional()
+  .transform((value) => value === undefined ? undefined : value || null)
+
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(120),
   birthDate: birthDateSchema,
+  desiredRole: optionalText(160),
+  city: optionalText(160),
+  bio: optionalText(1200),
+  skills: optionalText(1000),
+  experienceSummary: optionalText(2500),
+  workPreference: z
+    .enum(['Remoto', 'Híbrido', 'Presencial', 'Indiferente'])
+    .or(z.literal(''))
+    .optional()
+    .transform((value) => value === undefined ? undefined : value || null),
+  linkedinUrl: optionalUrl,
+  githubUrl: optionalUrl,
 })
 
 export const loginSchema = z.object({

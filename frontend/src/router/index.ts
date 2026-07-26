@@ -30,6 +30,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/analise-ia',
+      name: 'ai-analysis',
+      component: HomeView,
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/entrar',
       name: 'auth',
       component: () => import('../views/AuthView.vue'),

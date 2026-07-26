@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import AiAnalysisPage from '@/components/AiAnalysisPage.vue'
 import ApplicationForm from '@/components/ApplicationForm.vue'
+import ResumeCard from '@/components/ResumeCard.vue'
 import {
   calculateStoredAge,
   formatBirthDateInput,
@@ -24,7 +26,7 @@ import type { Application, ApplicationDraft, ApplicationStatus } from '@/types/a
 
 type Locale = 'pt-BR' | 'en'
 type Theme = 'light' | 'dark'
-type DashboardPage = 'home' | 'applications' | 'saved-jobs' | 'profile'
+type DashboardPage = 'home' | 'applications' | 'saved-jobs' | 'profile' | 'ai-analysis'
 
 const router = useRouter()
 const route = useRoute()
@@ -52,6 +54,14 @@ const isThemeChanging = ref(false)
 const profileForm = reactive({
   name: '',
   birthDate: '',
+  desiredRole: '',
+  city: '',
+  bio: '',
+  skills: '',
+  experienceSummary: '',
+  workPreference: '',
+  linkedinUrl: '',
+  githubUrl: '',
 })
 let themeAnimationTimer: number | undefined
 
@@ -69,7 +79,7 @@ const savedCount = computed(
 )
 const activePage = computed<DashboardPage>(() => {
   const routeName = String(route.name)
-  return ['applications', 'saved-jobs', 'profile'].includes(routeName)
+  return ['applications', 'saved-jobs', 'profile', 'ai-analysis'].includes(routeName)
     ? (routeName as DashboardPage)
     : 'home'
 })
@@ -300,6 +310,14 @@ function apiErrorMessage(error: unknown) {
 function openProfileEditor() {
   profileForm.name = currentUser.value?.name || ''
   profileForm.birthDate = formatStoredBirthDate(currentUser.value?.birthDate ?? null)
+  profileForm.desiredRole = currentUser.value?.desiredRole || ''
+  profileForm.city = currentUser.value?.city || ''
+  profileForm.bio = currentUser.value?.bio || ''
+  profileForm.skills = currentUser.value?.skills || ''
+  profileForm.experienceSummary = currentUser.value?.experienceSummary || ''
+  profileForm.workPreference = currentUser.value?.workPreference || ''
+  profileForm.linkedinUrl = currentUser.value?.linkedinUrl || ''
+  profileForm.githubUrl = currentUser.value?.githubUrl || ''
   profileError.value = ''
   isEditingProfile.value = true
 }
@@ -339,13 +357,21 @@ async function saveProfile() {
     currentUser.value = await updateCurrentUser({
       name,
       birthDate: profileForm.birthDate,
+      desiredRole: profileForm.desiredRole,
+      city: profileForm.city,
+      bio: profileForm.bio,
+      skills: profileForm.skills,
+      experienceSummary: profileForm.experienceSummary,
+      workPreference: profileForm.workPreference,
+      linkedinUrl: profileForm.linkedinUrl,
+      githubUrl: profileForm.githubUrl,
     })
     isEditingProfile.value = false
     showToast(
       tr('Perfil atualizado!', 'Profile updated!'),
       tr(
-        'Seu nome e sua data de nascimento foram salvos no banco.',
-        'Your name and date of birth were saved to the database.',
+        'Seus dados pessoais e profissionais foram salvos no banco.',
+        'Your personal and professional details were saved to the database.',
       ),
     )
   } catch (error) {
@@ -439,6 +465,9 @@ onBeforeUnmount(() => {
           <span aria-hidden="true">☆</span> {{ tr('Vagas salvas', 'Saved jobs') }}
           <b v-if="savedCount">{{ savedCount }}</b>
         </RouterLink>
+        <RouterLink class="nav-link" to="/analise-ia">
+          <span aria-hidden="true">✦</span> {{ tr('Análise IA', 'AI analysis') }}
+        </RouterLink>
         <RouterLink class="nav-link" to="/perfil">
           <span aria-hidden="true">♙</span> {{ tr('Meu perfil', 'My profile') }}
         </RouterLink>
@@ -482,7 +511,7 @@ onBeforeUnmount(() => {
             <span aria-hidden="true">{{ theme === 'light' ? '☾' : '☀' }}</span>
           </button>
           <button
-            v-if="activePage !== 'profile'"
+            v-if="!['profile', 'ai-analysis'].includes(activePage)"
             class="primary-button"
             type="button"
             @click="openNewApplication"
@@ -505,11 +534,17 @@ onBeforeUnmount(() => {
           <span class="mobile-tab-icon" aria-hidden="true">☆</span>
           <span>{{ tr('Salvas', 'Saved') }}</span>
         </RouterLink>
+        <RouterLink to="/analise-ia">
+          <span class="mobile-tab-icon" aria-hidden="true">✦</span>
+          <span>IA</span>
+        </RouterLink>
         <RouterLink to="/perfil">
           <span class="mobile-tab-icon" aria-hidden="true">♙</span>
           <span>{{ tr('Perfil', 'Profile') }}</span>
         </RouterLink>
       </nav>
+
+      <AiAnalysisPage v-if="activePage === 'ai-analysis'" :locale="locale" />
 
       <section v-if="activePage === 'home'" class="welcome">
         <div>
@@ -579,7 +614,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section
-        v-if="activePage !== 'profile'"
+        v-if="!['profile', 'ai-analysis'].includes(activePage)"
         id="candidaturas"
         class="content-card applications-card"
         :class="{ 'applications-page-card': activePage !== 'home' }"
@@ -812,6 +847,87 @@ onBeforeUnmount(() => {
                 />
               </label>
 
+              <label class="form-field">
+                <span>{{ tr('Cargo desejado', 'Desired role') }}</span>
+                <input
+                  v-model.trim="profileForm.desiredRole"
+                  type="text"
+                  maxlength="160"
+                  :placeholder="tr('Ex.: Desenvolvedor Frontend Júnior', 'E.g. Junior Frontend Developer')"
+                />
+              </label>
+
+              <label class="form-field">
+                <span>{{ tr('Cidade', 'City') }}</span>
+                <input
+                  v-model.trim="profileForm.city"
+                  type="text"
+                  maxlength="160"
+                  :placeholder="tr('Ex.: São Paulo, SP', 'E.g. São Paulo, SP')"
+                />
+              </label>
+
+              <label class="form-field">
+                <span>{{ tr('Preferência de trabalho', 'Work preference') }}</span>
+                <select v-model="profileForm.workPreference">
+                  <option value="">{{ tr('Não informada', 'Not provided') }}</option>
+                  <option value="Remoto">{{ tr('Remoto', 'Remote') }}</option>
+                  <option value="Híbrido">{{ tr('Híbrido', 'Hybrid') }}</option>
+                  <option value="Presencial">{{ tr('Presencial', 'On-site') }}</option>
+                  <option value="Indiferente">{{ tr('Indiferente', 'No preference') }}</option>
+                </select>
+              </label>
+
+              <label class="form-field">
+                <span>LinkedIn</span>
+                <input
+                  v-model.trim="profileForm.linkedinUrl"
+                  type="url"
+                  maxlength="500"
+                  placeholder="https://linkedin.com/in/..."
+                />
+              </label>
+
+              <label class="form-field form-field-full">
+                <span>{{ tr('Resumo profissional', 'Professional summary') }}</span>
+                <textarea
+                  v-model.trim="profileForm.bio"
+                  rows="4"
+                  maxlength="1200"
+                  :placeholder="tr('Conte brevemente sua área, objetivos e principais qualidades.', 'Briefly describe your field, goals and main strengths.')"
+                ></textarea>
+              </label>
+
+              <label class="form-field form-field-full">
+                <span>{{ tr('Habilidades', 'Skills') }}</span>
+                <textarea
+                  v-model.trim="profileForm.skills"
+                  rows="3"
+                  maxlength="1000"
+                  :placeholder="tr('Ex.: Vue 3, TypeScript, Node.js, MySQL', 'E.g. Vue 3, TypeScript, Node.js, MySQL')"
+                ></textarea>
+              </label>
+
+              <label class="form-field form-field-full">
+                <span>{{ tr('Experiência', 'Experience') }}</span>
+                <textarea
+                  v-model.trim="profileForm.experienceSummary"
+                  rows="5"
+                  maxlength="2500"
+                  :placeholder="tr('Resuma projetos, empregos, estudos ou experiências relevantes.', 'Summarize relevant projects, jobs, studies or experience.')"
+                ></textarea>
+              </label>
+
+              <label class="form-field form-field-full">
+                <span>GitHub</span>
+                <input
+                  v-model.trim="profileForm.githubUrl"
+                  type="url"
+                  maxlength="500"
+                  placeholder="https://github.com/..."
+                />
+              </label>
+
               <div class="profile-locked-email">
                 <span>{{ tr('E-mail da conta', 'Account email') }}</span>
                 <strong>{{ currentUser?.email }}</strong>
@@ -863,6 +979,45 @@ onBeforeUnmount(() => {
               </div>
             </dl>
           </article>
+
+          <article v-if="!isEditingProfile" class="content-card professional-details">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">{{ tr('PERFIL PROFISSIONAL', 'PROFESSIONAL PROFILE') }}</p>
+                <h2>{{ currentUser?.desiredRole || tr('Complete seus objetivos', 'Complete your goals') }}</h2>
+              </div>
+            </div>
+
+            <p class="professional-bio">
+              {{ currentUser?.bio || tr('Adicione um resumo para apresentar sua experiência e seus objetivos profissionais.', 'Add a summary to present your experience and professional goals.') }}
+            </p>
+
+            <dl class="profile-data professional-data">
+              <div>
+                <dt>{{ tr('Cidade', 'City') }}</dt>
+                <dd>{{ currentUser?.city || tr('Não informada', 'Not provided') }}</dd>
+              </div>
+              <div>
+                <dt>{{ tr('Preferência', 'Preference') }}</dt>
+                <dd>{{ currentUser?.workPreference || tr('Não informada', 'Not provided') }}</dd>
+              </div>
+              <div class="professional-wide">
+                <dt>{{ tr('Habilidades', 'Skills') }}</dt>
+                <dd>{{ currentUser?.skills || tr('Nenhuma habilidade informada', 'No skills provided') }}</dd>
+              </div>
+              <div class="professional-wide">
+                <dt>{{ tr('Experiência', 'Experience') }}</dt>
+                <dd>{{ currentUser?.experienceSummary || tr('Nenhuma experiência informada', 'No experience provided') }}</dd>
+              </div>
+            </dl>
+
+            <div v-if="currentUser?.linkedinUrl || currentUser?.githubUrl" class="professional-links">
+              <a v-if="currentUser?.linkedinUrl" :href="currentUser.linkedinUrl" target="_blank" rel="noopener">LinkedIn ↗</a>
+              <a v-if="currentUser?.githubUrl" :href="currentUser.githubUrl" target="_blank" rel="noopener">GitHub ↗</a>
+            </div>
+          </article>
+
+          <ResumeCard :locale="locale" />
 
           <article class="content-card profile-summary">
             <p class="eyebrow">{{ tr('SUA JORNADA', 'YOUR JOURNEY') }}</p>

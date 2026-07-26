@@ -21,6 +21,14 @@ export class InMemoryAuthRepository implements AuthRepository {
     const now = new Date()
     const user: AuthUser = {
       ...input,
+      desiredRole: null,
+      city: null,
+      bio: null,
+      skills: null,
+      experienceSummary: null,
+      workPreference: null,
+      linkedinUrl: null,
+      githubUrl: null,
       id: randomUUID(),
       createdAt: now,
       updatedAt: now,

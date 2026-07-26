@@ -10,6 +10,7 @@
     "type-check": "tsc --noEmit",
     "test": "tsx --test src/app.test.ts",
     "db:check": "tsx src/scripts/check-database.ts",
+    "features:check": "tsx src/scripts/check-professional-features.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio"
@@ -25,12 +26,14 @@
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
+    "multer": "^2.2.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.2.0",
     "@types/node": "^26.1.1",
     "prisma": "7.8.0",
     "tsx": "^4.23.1",
