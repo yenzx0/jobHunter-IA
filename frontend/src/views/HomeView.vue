@@ -1,22 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import type { Application, ApplicationStatus } from '@/types/application'
 
-type ApplicationStatus = 'Candidatado' | 'Entrevista' | 'Salva'
 type Locale = 'pt-BR' | 'en'
 type Theme = 'light' | 'dark'
 
-type Application = {
-  company: string
-  role: string
-  location: string
-  mode: string
-  status: ApplicationStatus
-  updated: string
-  initials: string
-}
-
 const applications: Application[] = [
   {
+    id: 'nuvem-labs-frontend',
     company: 'Nuvem Labs',
     role: 'Desenvolvedor Frontend Júnior',
     location: 'São Paulo, SP',
@@ -26,6 +17,7 @@ const applications: Application[] = [
     initials: 'NL',
   },
   {
+    id: 'aurora-tech-vue',
     company: 'Aurora Tech',
     role: 'Pessoa Desenvolvedora Vue',
     location: 'Curitiba, PR',
@@ -35,6 +27,7 @@ const applications: Application[] = [
     initials: 'AT',
   },
   {
+    id: 'ritmo-digital-sistemas',
     company: 'Ritmo Digital',
     role: 'Analista de Sistemas',
     location: 'Belo Horizonte, MG',
@@ -276,7 +269,7 @@ document.documentElement.lang = locale.value
         <div class="application-list">
           <article
             v-for="application in filteredApplications"
-            :key="application.company"
+            :key="application.id"
             class="application-row"
           >
             <div class="company-logo">{{ application.initials }}</div>
