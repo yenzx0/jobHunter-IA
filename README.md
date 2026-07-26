@@ -4,6 +4,33 @@ O JobHunter AI é uma plataforma para organizar a busca por emprego de maneira
 clara, acolhedora e segura. O projeto reúne um painel Vue, uma API Node.js,
 autenticação e persistência em MySQL.
 
+## Resumo executivo
+
+| Item | Situação atual |
+| --- | --- |
+| Produto | Painel pessoal para acompanhar candidaturas |
+| Frontend | Vue 3, TypeScript e Vite |
+| Backend | Node.js, Express e TypeScript |
+| Banco | MySQL com Prisma ORM |
+| Autenticação | Cadastro, login, bcrypt e JWT |
+| Idiomas | Português e inglês |
+| Aparência | Temas claro e escuro |
+| Testes | API, autenticação, CRUD e isolamento por usuário |
+| Automação de sites | Planejada, ainda não implementada |
+| Inteligência artificial | Planejada, ainda não implementada |
+
+### Problema
+
+Durante uma busca por emprego, uma pessoa pode acumular links, empresas,
+entrevistas e respostas em lugares diferentes. Isso aumenta a ansiedade e torna
+difícil saber qual deve ser o próximo passo.
+
+### Solução
+
+O JobHunter AI centraliza as oportunidades em um painel humanizado. Cada pessoa
+possui sua própria conta e pode registrar, buscar, filtrar, editar e excluir
+candidaturas sem misturar seus dados com os de outros usuários.
+
 ## O que já funciona
 
 - painel responsivo de candidaturas;
@@ -21,6 +48,30 @@ autenticação e persistência em MySQL.
 
 As automações de sites e os recursos de inteligência artificial ainda não foram
 implementados.
+
+## Etapas realizadas
+
+1. Verificação das instalações de Node.js, npm e Git.
+2. Inicialização do repositório Git.
+3. Criação do frontend com Vue 3, TypeScript e Vite.
+4. Construção do painel com identidade visual própria.
+5. Correção de contraste e legibilidade nos temas claro e escuro.
+6. Criação da troca animada de tema.
+7. Implementação da interface em português e inglês.
+8. Criação do formulário de candidaturas com validação.
+9. Implementação inicial de criação, edição e exclusão no navegador.
+10. Criação do backend Node.js com Express.
+11. Adaptação da arquitetura do projeto
+    [Velten1/auth-api](https://github.com/Velten1/auth-api).
+12. Criação de cadastro, login, middleware JWT e proteção de senhas.
+13. Modelagem de usuários e candidaturas no Prisma.
+14. Configuração do MySQL e aplicação da primeira migração.
+15. Substituição do armazenamento local pela persistência no MySQL.
+16. Proteção das candidaturas por usuário autenticado.
+17. Integração do frontend Vue com a API.
+18. Testes de cadastro, login e rota protegida pelo Postman.
+19. Criação de testes automatizados e do diagnóstico `db:check`.
+20. Registro incremental das etapas no histórico do Git.
 
 ## Identidade visual
 
@@ -48,7 +99,28 @@ Backend Node.js/Express — http://localhost:3333
 Prisma ORM
    |
    v
-MySQL — banco jobhunter_ai
+  MySQL — banco jobhunter_ai
+```
+
+### Fluxo de autenticação
+
+```text
+1. Usuário envia e-mail e senha
+              |
+              v
+2. Backend procura o usuário no MySQL
+              |
+              v
+3. bcrypt compara a senha com o hash salvo
+              |
+              v
+4. Backend gera um token JWT com validade de 1 hora
+              |
+              v
+5. Frontend envia o token nas rotas protegidas
+              |
+              v
+6. Middleware identifica o usuário antes de acessar seus dados
 ```
 
 O backend segue uma arquitetura em camadas inspirada no repositório
@@ -64,6 +136,39 @@ routes
 
 A referência foi adaptada para TypeScript, Prisma atual, Zod, injeção de
 dependências e testes isolados.
+
+## Modelo de dados
+
+O banco possui atualmente duas entidades principais:
+
+```text
+User
+├── id
+├── name
+├── email (único)
+├── passwordHash
+├── createdAt
+└── updatedAt
+      |
+      | 1 usuário possui várias candidaturas
+      v
+Application
+├── id
+├── company
+├── role
+├── location
+├── mode
+├── status
+├── jobUrl
+├── notes
+├── userId
+├── createdAt
+└── updatedAt
+```
+
+O relacionamento utiliza uma chave estrangeira `userId`. Se um usuário for
+removido futuramente, suas candidaturas relacionadas também poderão ser
+removidas pelo comportamento `ON DELETE CASCADE`.
 
 ## Estrutura das pastas
 
@@ -119,6 +224,15 @@ jobHunter IA/
 
 Neste computador, usamos `npm.cmd` porque a política do PowerShell pode bloquear
 o atalho `npm.ps1`.
+
+### Ambiente usado no desenvolvimento
+
+| Ferramenta | Versão verificada |
+| --- | --- |
+| Node.js | `24.18.0` |
+| npm | `11.8.0` |
+| Git | `2.51.2` |
+| MySQL Server | `8.0.44` |
 
 ## Configuração inicial do banco
 
@@ -270,6 +384,179 @@ Authorization: Bearer SEU_TOKEN
 O backend sempre usa o identificador do token ao consultar o banco. Assim, um
 usuário não consegue listar ou alterar candidaturas de outro.
 
+## Como demonstrar a API no Postman
+
+Antes da demonstração, mantenha o backend aberto:
+
+```powershell
+cd backend
+npm.cmd run dev
+```
+
+O endereço base é:
+
+```text
+http://localhost:3333/api
+```
+
+### 1. Verificar a saúde
+
+```http
+GET http://localhost:3333/api/health
+```
+
+Resposta esperada: `200 OK`.
+
+```json
+{
+  "status": "ok",
+  "service": "jobhunter-ai-backend",
+  "timestamp": "2026-07-26T00:00:00.000Z"
+}
+```
+
+### 2. Cadastrar um usuário
+
+```http
+POST http://localhost:3333/api/auth/register
+Content-Type: application/json
+```
+
+Em **Body → raw → JSON**:
+
+```json
+{
+  "name": "Usuário de Demonstração",
+  "email": "demo@jobhunter.test",
+  "password": "Senha@123"
+}
+```
+
+Resposta esperada: `201 Created`. O backend salva apenas o hash da senha e não
+devolve `passwordHash`.
+
+Se o e-mail já estiver cadastrado, a API responderá `409 Conflict`. Nesse caso,
+é possível usar outro e-mail ou seguir diretamente para o login.
+
+### 3. Fazer login
+
+```http
+POST http://localhost:3333/api/auth/login
+Content-Type: application/json
+```
+
+Body:
+
+```json
+{
+  "email": "demo@jobhunter.test",
+  "password": "Senha@123"
+}
+```
+
+Resposta esperada: `200 OK`, com `data.user` e `data.token`.
+
+O campo `name` não é necessário no login. Copie somente o conteúdo de
+`data.token`, sem as aspas.
+
+### 4. Confirmar o usuário autenticado
+
+```http
+GET http://localhost:3333/api/auth/me
+Authorization: Bearer SEU_TOKEN
+```
+
+No Postman:
+
+1. abra a aba **Authorization**;
+2. selecione **Bearer Token**;
+3. cole o token recebido no login;
+4. clique em **Send**.
+
+Resposta esperada: `200 OK` com os dados do usuário. Sem token, a rota retorna
+`401 Unauthorized`.
+
+### 5. Criar uma candidatura
+
+```http
+POST http://localhost:3333/api/applications
+Authorization: Bearer SEU_TOKEN
+Content-Type: application/json
+```
+
+Body:
+
+```json
+{
+  "company": "Nuvem Labs",
+  "role": "Desenvolvedor Frontend Júnior",
+  "location": "São Paulo, SP",
+  "mode": "Remoto",
+  "status": "Salva",
+  "jobUrl": "https://example.com/vaga",
+  "notes": "Candidatura criada durante a apresentação."
+}
+```
+
+Resposta esperada: `201 Created`. Guarde o `id` retornado.
+
+Valores aceitos:
+
+- `mode`: `Remoto`, `Híbrido` ou `Presencial`;
+- `status`: `Salva`, `Candidatado` ou `Entrevista`.
+
+### 6. Listar as candidaturas
+
+```http
+GET http://localhost:3333/api/applications
+Authorization: Bearer SEU_TOKEN
+```
+
+Resposta esperada: `200 OK` com as candidaturas pertencentes ao usuário do
+token.
+
+### 7. Atualizar uma candidatura
+
+```http
+PATCH http://localhost:3333/api/applications/ID_DA_CANDIDATURA
+Authorization: Bearer SEU_TOKEN
+Content-Type: application/json
+```
+
+Body:
+
+```json
+{
+  "status": "Entrevista",
+  "notes": "Entrevista marcada para segunda-feira."
+}
+```
+
+Resposta esperada: `200 OK`.
+
+### 8. Excluir uma candidatura
+
+```http
+DELETE http://localhost:3333/api/applications/ID_DA_CANDIDATURA
+Authorization: Bearer SEU_TOKEN
+```
+
+Resposta esperada: `204 No Content`.
+
+## Segurança implementada
+
+- senhas nunca são armazenadas em texto puro;
+- bcrypt utiliza fator de custo `12`;
+- e-mails são normalizados antes da consulta;
+- JWT possui emissor, público e expiração de uma hora;
+- middleware rejeita tokens ausentes, inválidos ou expirados;
+- candidaturas são consultadas sempre junto do `userId`;
+- entradas são validadas com Zod;
+- respostas de usuário nunca incluem `passwordHash`;
+- CORS permite apenas os endereços locais usados pelo frontend;
+- o arquivo `.env` é ignorado pelo Git;
+- senhas reais e tokens não devem ser colocados em prints, commits ou documentação.
+
 ## Comandos úteis
 
 ### Frontend
@@ -329,6 +616,73 @@ Encerre somente o terminal do backend com `Ctrl + C` e execute novamente:
 npm.cmd run dev
 ```
 
+### Postman retorna `404 Rota não encontrada`
+
+Confira o método HTTP. Por exemplo, o cadastro utiliza:
+
+```text
+POST /api/auth/register
+```
+
+Usar `GET` no mesmo endereço retorna `404`, pois essa combinação de método e
+rota não existe.
+
+### Postman retorna `500 Internal Server Error`
+
+Primeiro confira a conexão:
+
+```powershell
+npm.cmd run db:check
+```
+
+Se aparecer `Conexão com o MySQL: OK`, reinicie o processo do backend. Durante o
+desenvolvimento, uma instância antiga pode continuar usando código ou
+configurações carregadas anteriormente.
+
+### Postman retorna `401 Unauthorized`
+
+Faça login novamente, copie `data.token` e configure:
+
+```text
+Authorization → Bearer Token
+```
+
+O token expira depois de uma hora.
+
+## Testes e validações realizadas
+
+O backend possui quatro cenários automatizados:
+
+1. a rota `/api/health` responde corretamente;
+2. uma candidatura pode ser criada, listada, editada e excluída;
+3. as rotas de candidaturas exigem login e isolam dados por usuário;
+4. cadastro, login, senha incorreta e `/api/auth/me` funcionam.
+
+Executar:
+
+```powershell
+cd backend
+npm.cmd test
+```
+
+Resultado verificado:
+
+```text
+tests 4
+pass 4
+fail 0
+```
+
+Também foram aprovados:
+
+- verificação de tipos do backend;
+- build de produção do backend;
+- verificação de tipos do frontend;
+- build de produção do frontend;
+- conexão Prisma com o MySQL;
+- saúde e proteção da API em execução;
+- cadastro, login e autenticação pelo Postman.
+
 ## Estado atual
 
 - [x] ambiente Node.js, npm e Git verificado;
@@ -372,3 +726,50 @@ npm.cmd run dev
 - nenhuma candidatura enviada silenciosamente;
 - automações responsáveis e auditáveis;
 - evolução incremental com testes.
+
+## Roteiro curto para apresentação
+
+### 1. Introdução
+
+> “O JobHunter AI nasceu para reduzir a desorganização e a ansiedade durante uma
+> busca por emprego. Ele reúne as candidaturas de cada usuário em um painel
+> claro, acolhedor e seguro.”
+
+### 2. Interface
+
+Mostre:
+
+- o fantasma original e a identidade visual roxa;
+- os temas claro e escuro com animação;
+- a troca entre português e inglês;
+- a busca, os filtros e o formulário de candidatura.
+
+### 3. Arquitetura
+
+Explique:
+
+> “O frontend foi construído em Vue 3. Ele conversa com uma API Node.js e
+> Express. A API usa Prisma para salvar os dados no MySQL.”
+
+### 4. Segurança
+
+Explique:
+
+> “A senha passa pelo bcrypt e somente seu hash vai para o banco. Depois do
+> login, a API gera um token JWT. Todas as consultas de candidaturas utilizam o
+> identificador desse token, evitando que um usuário veja os dados de outro.”
+
+### 5. Demonstração
+
+1. cadastre ou autentique um usuário;
+2. mostre o token retornado sem compartilhá-lo;
+3. consulte `/api/auth/me`;
+4. crie uma candidatura;
+5. liste e atualize o status;
+6. abra o painel Vue e mostre a persistência.
+
+### 6. Encerramento
+
+> “A base completa já funciona: frontend, backend, autenticação e banco. As
+> próximas etapas são o perfil profissional, métricas reais, integração
+> transparente com IA e, futuramente, automações autorizadas com Playwright.”
