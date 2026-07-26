@@ -5,12 +5,14 @@ import { PrismaApplicationRepository } from './repositories/prisma-application.r
 import { PrismaAuthRepository } from './repositories/prisma-auth.repository.js'
 import { AnalysisService } from './services/analysis.service.js'
 import { AuthService } from './services/auth.service.js'
+import { OpenAIAnalysisProvider } from './services/openai-analysis.provider.js'
 import { ResumeService } from './services/resume.service.js'
 
 const authRepository = new PrismaAuthRepository(prisma)
 const authService = new AuthService(authRepository, env.JWT_SECRET)
 const applicationRepository = new PrismaApplicationRepository(prisma)
-const analysisService = new AnalysisService(prisma)
+const analysisProvider = new OpenAIAnalysisProvider(env.OPENAI_API_KEY, env.OPENAI_MODEL)
+const analysisService = new AnalysisService(prisma, analysisProvider)
 const resumeService = new ResumeService(prisma)
 const app = createApp({
   authService,

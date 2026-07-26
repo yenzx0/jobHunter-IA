@@ -29,6 +29,19 @@ export type ResumeMetadata = {
   updatedAt: string
 }
 
+export type VacancyAnalysisResult = {
+  matchScore: number
+  verdict: 'LOW' | 'MEDIUM' | 'HIGH'
+  summary: string
+  strengths: string[]
+  gaps: string[]
+  missingInformation: string[]
+  recommendations: string[]
+  resumeSuggestions: string[]
+  applicationMessage: string
+  confidenceNote: string
+}
+
 export type VacancyAnalysis = {
   id: string
   role: string
@@ -36,7 +49,7 @@ export type VacancyAnalysis = {
   jobUrl: string | null
   description: string
   status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
-  result: unknown
+  result: VacancyAnalysisResult | null
   error: string | null
   userId: string
   createdAt: string
@@ -264,6 +277,7 @@ export async function createAnalysis(input: {
   company: string
   jobUrl: string
   description: string
+  language: 'pt-BR' | 'en'
 }) {
   const response = await request<ApiEnvelope<VacancyAnalysis>>(
     '/analyses',
@@ -278,4 +292,16 @@ export async function createAnalysis(input: {
 
 export async function removeAnalysis(id: string) {
   await request<null>(`/analyses/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function retryAnalysis(id: string, language: 'pt-BR' | 'en') {
+  const response = await request<ApiEnvelope<VacancyAnalysis>>(
+    `/analyses/${id}/retry`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ language }),
+    },
+    true,
+  )
+  return response.data
 }

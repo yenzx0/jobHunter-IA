@@ -6,16 +6,33 @@ import { prisma } from '../config/prisma.js'
 import { PrismaApplicationRepository } from '../repositories/prisma-application.repository.js'
 import { PrismaAuthRepository } from '../repositories/prisma-auth.repository.js'
 import { AnalysisService } from '../services/analysis.service.js'
+import type { AnalysisProvider } from '../services/analysis-provider.js'
 import { AuthService } from '../services/auth.service.js'
 import { ResumeService } from '../services/resume.service.js'
 
 const email = `check-${Date.now()}@jobhunter.local`
 const authService = new AuthService(new PrismaAuthRepository(prisma), env.JWT_SECRET)
+const testAnalysisProvider: AnalysisProvider = {
+  async analyze() {
+    return {
+      matchScore: 82,
+      verdict: 'HIGH',
+      summary: 'Perfil compatível com os principais requisitos da vaga.',
+      strengths: ['Vue 3 e TypeScript'],
+      gaps: ['Experiência profissional não informada'],
+      missingInformation: ['Tempo de experiência'],
+      recommendations: ['Adicionar exemplos de projetos'],
+      resumeSuggestions: ['Destacar resultados dos projetos'],
+      applicationMessage: 'Olá! Tenho interesse na oportunidade e experiência com Vue 3.',
+      confidenceNote: 'Estimativa criada a partir das informações fornecidas.',
+    }
+  },
+}
 const app = createApp({
   authService,
   jwtSecret: env.JWT_SECRET,
   applicationRepository: new PrismaApplicationRepository(prisma),
-  analysisService: new AnalysisService(prisma),
+  analysisService: new AnalysisService(prisma, testAnalysisProvider),
   resumeService: new ResumeService(prisma),
 })
 const server = app.listen(0)
@@ -113,7 +130,20 @@ try {
   })
   const analysisBody = await analysisResponse.json()
   assert.equal(analysisResponse.status, 201)
-  assert.equal(analysisBody.data.status, 'PENDING')
+  assert.equal(analysisBody.data.status, 'COMPLETED')
+  assert.equal(analysisBody.data.result.matchScore, 82)
+
+  const retryResponse = await fetch(`${baseUrl}/analyses/${analysisBody.data.id}/retry`, {
+    method: 'POST',
+    headers: {
+      authorization,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ language: 'pt-BR' }),
+  })
+  const retryBody = await retryResponse.json()
+  assert.equal(retryResponse.status, 200)
+  assert.equal(retryBody.data.status, 'COMPLETED')
 
   const listResponse = await fetch(`${baseUrl}/analyses`, {
     headers: { authorization },

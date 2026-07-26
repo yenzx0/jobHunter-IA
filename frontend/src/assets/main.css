@@ -462,15 +462,15 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
 .analysis-queue { margin-top: 18px; }
 .compact-empty { min-height: 170px; }
 .analysis-list { margin-top: 18px; display: grid; }
+.analysis-entry { border-top: 1px solid var(--line); }
+.analysis-entry:first-child { border-top: 0; }
 .analysis-item {
   padding: 13px 0;
   display: grid;
-  grid-template-columns: auto minmax(0,1fr) auto auto;
+  grid-template-columns: auto minmax(0,1fr) auto auto auto;
   align-items: center;
   gap: 12px;
-  border-top: 1px solid var(--line);
 }
-.analysis-item:first-child { border-top: 0; }
 .analysis-company {
   width: 38px;
   height: 38px;
@@ -483,7 +483,7 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
   font-size: 9px;
   font-weight: 850;
 }
-.analysis-item > div { min-width: 0; display: grid; gap: 4px; }
+.analysis-main { min-width: 0; display: grid; gap: 4px; }
 .analysis-item strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .analysis-item small { color: var(--muted); font-size: 9px; }
 .analysis-status {
@@ -494,7 +494,21 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
   font-size: 8px;
   font-weight: 850;
 }
-.analysis-item > button {
+.analysis-status.status-completed { color: #25744d; background: #dcf6e8; }
+.analysis-status.status-failed { color: #a83b58; background: #fde4eb; }
+.analysis-status.status-processing { animation: ai-status-pulse 1.4s ease-in-out infinite; }
+.analysis-view-button {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--purple-600);
+  background: var(--surface);
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.analysis-view-button:hover { background: var(--lavender); }
+.analysis-delete-button {
   width: 30px;
   height: 30px;
   border: 0;
@@ -504,7 +518,73 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
   font-size: 18px;
   cursor: pointer;
 }
-.analysis-item > button:hover { color: #b84765; background: var(--lavender); }
+.analysis-delete-button:hover { color: #b84765; background: var(--lavender); }
+.analysis-error {
+  margin: 0 0 13px 50px;
+  padding: 10px 12px;
+  border: 1px solid #f0c4cf;
+  border-radius: 10px;
+  color: #9e3853;
+  background: #fff2f5;
+  font-size: 10px;
+}
+.analysis-result {
+  margin: 0 0 20px 50px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--lavender) 48%, var(--surface));
+}
+.analysis-result-header { display: flex; align-items: center; gap: 13px; }
+.analysis-result-header h3 { margin: 2px 0 0; font-family: Georgia, serif; font-size: 17px; }
+.match-score {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-content: center;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  border-radius: 20px;
+  color: #fff;
+  background: linear-gradient(145deg, #684092, #a163ca);
+  box-shadow: 0 10px 24px rgba(91, 49, 130, .2);
+}
+.match-score strong { font-size: 22px; }
+.match-score span { font-size: 9px; }
+.analysis-summary { margin: 16px 0; color: var(--ink); font-size: 11px; line-height: 1.7; }
+.analysis-result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.analysis-result-block {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.analysis-result-block h4 { margin: 0 0 9px; font-size: 10px; }
+.analysis-result-block ul { margin: 0; padding-left: 16px; display: grid; gap: 6px; }
+.analysis-result-block li { color: var(--muted); font-size: 9px; line-height: 1.5; }
+.result-strengths h4 { color: #287651; }
+.result-gaps h4 { color: #a56d22; }
+.analysis-missing {
+  margin-top: 10px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 9px;
+  line-height: 1.6;
+}
+.application-message {
+  margin-top: 10px;
+  padding: 14px;
+  border-left: 3px solid var(--purple-600);
+  border-radius: 4px 12px 12px 4px;
+  background: var(--surface);
+}
+.application-message p:last-child { margin: 7px 0 0; font-size: 10px; line-height: 1.7; white-space: pre-wrap; }
+.confidence-note { display: block; margin-top: 10px; color: var(--muted); font-size: 8px; line-height: 1.5; }
+@keyframes ai-status-pulse {
+  50% { opacity: .55; transform: scale(.97); }
+}
 .account-actions .danger-button { flex: 0 0 auto; }
 .auth-page {
   min-height: 100vh;
@@ -855,6 +935,14 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
 .theme-dark .ai-consent { background: #1a151f; border-color: var(--line); }
 .theme-dark .resume-empty { border-color: #574368; }
 .theme-dark .analysis-status { color: #e2b76f; background: #41331f; }
+.theme-dark .analysis-status.status-completed { color: #9bddbb; background: #213b2e; }
+.theme-dark .analysis-status.status-failed { color: #f0a1b6; background: #452431; }
+.theme-dark .analysis-error { color: #f0a1b6; background: #3a202a; border-color: #603044; }
+.theme-dark .analysis-result { background: #1a151f; }
+.theme-dark .analysis-view-button,
+.theme-dark .analysis-result-block,
+.theme-dark .analysis-missing,
+.theme-dark .application-message { background: #211a28; border-color: var(--line); }
 .theme-dark .ai-status-card { background: linear-gradient(145deg, #291b3d, #482a63); }
 .theme-dark .profile-summary { background: linear-gradient(135deg, #2f1d48, #4b2b6b); }
 .theme-dark .search { background: #19151f; border-color: var(--line); }
@@ -1052,7 +1140,11 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
   .ai-form-grid .form-field-full { grid-column: auto; }
   .analysis-item { grid-template-columns: auto minmax(0,1fr) auto; }
   .analysis-status { grid-column: 2; justify-self: start; }
-  .analysis-item > button { grid-column: 3; grid-row: 1 / span 2; }
+  .analysis-view-button { grid-column: 2; justify-self: start; }
+  .analysis-delete-button { grid-column: 3; grid-row: 1 / span 3; }
+  .analysis-error,
+  .analysis-result { margin-left: 0; }
+  .analysis-result-grid { grid-template-columns: 1fr; }
   .account-actions { align-items: stretch; flex-direction: column; }
   .account-actions .danger-button { width: 100%; }
   .icon-button { display: none; }

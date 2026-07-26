@@ -17,7 +17,7 @@ autenticação e persistência em MySQL.
 | Aparência | Temas claro e escuro |
 | Testes | API, autenticação, CRUD e isolamento por usuário |
 | Automação de sites | Planejada, ainda não implementada |
-| Inteligência artificial | Planejada, ainda não implementada |
+| Inteligência artificial | Integração com a OpenAI pronta; geração depende dos créditos da conta |
 
 ### Problema
 
@@ -42,7 +42,9 @@ candidaturas sem misturar seus dados com os de outros usuários.
 - cadastro de data de nascimento, cálculo de idade e edição no perfil;
 - perfil profissional com objetivos, localização, habilidades, experiência e links;
 - envio protegido de um currículo PDF de até 5 MB por usuário;
-- fila autenticada de vagas enviadas para análise;
+- análise autenticada de vagas com o perfil profissional e currículo;
+- pontuação estimada, pontos fortes, lacunas e informações ausentes;
+- recomendações, melhorias no currículo e mensagem de candidatura para revisão;
 - senhas protegidas com hash bcrypt;
 - sessão autenticada com JWT;
 - criação, listagem, edição e exclusão de candidaturas;
@@ -52,9 +54,10 @@ candidaturas sem misturar seus dados com os de outros usuários.
 - validação dos dados no frontend e no backend;
 - testes automatizados da API.
 
-A conexão externa com a OpenAI e as automações de sites ainda não foram
-ativadas. A interface e a fila de vagas para análise já estão preparadas sem
-exibir resultados simulados.
+A integração com a OpenAI está implementada e só é chamada quando o usuário
+solicita uma análise. A geração depende de créditos disponíveis na conta da API.
+A automação de sites ainda não foi implementada: nenhuma candidatura é enviada
+automaticamente nesta fase.
 
 ## Etapas realizadas
 
@@ -85,6 +88,10 @@ exibir resultados simulados.
 24. Ampliação do perfil com informações profissionais.
 25. Implementação do envio, download, substituição e exclusão do currículo.
 26. Criação da aba Análise IA e da fila persistente de vagas.
+27. Configuração segura da chave da OpenAI somente no backend.
+28. Integração com a Responses API e envio direto do currículo PDF em Base64.
+29. Criação de uma resposta estruturada, validada e persistida no MySQL.
+30. Exibição do relatório completo em português ou inglês no frontend.
 
 ## Identidade visual
 
@@ -304,11 +311,14 @@ DATABASE_USER="root"
 DATABASE_PASSWORD="SUA_SENHA_REAL"
 DATABASE_NAME="jobhunter_ai"
 JWT_SECRET="UMA_CHAVE_LONGA_E_SECRETA"
+OPENAI_API_KEY="SUA_CHAVE_DA_OPENAI"
+OPENAI_MODEL="gpt-5.6-sol"
 PORT="3333"
 ```
 
 Nunca publique o `.env` nem compartilhe suas senhas. Esse arquivo é ignorado
-pelo Git.
+pelo Git. `OPENAI_API_KEY` também deve existir somente no backend; ela nunca é
+enviada ao navegador.
 
 Crie o banco no MySQL:
 
@@ -443,8 +453,45 @@ Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona pa
 | Método | Rota | Autenticação | Finalidade |
 | --- | --- | --- | --- |
 | `GET` | `/api/analyses` | Sim | Lista as vagas enviadas pelo usuário |
-| `POST` | `/api/analyses` | Sim | Adiciona uma vaga à fila de análise |
-| `DELETE` | `/api/analyses/:id` | Sim | Remove uma vaga da fila |
+| `POST` | `/api/analyses` | Sim | Analisa currículo, perfil e vaga e salva o resultado |
+| `POST` | `/api/analyses/:id/retry` | Sim | Processa novamente uma análise pendente ou com falha |
+| `DELETE` | `/api/analyses/:id` | Sim | Remove uma análise |
+
+O corpo do `POST /api/analyses` contém cargo, empresa, link opcional, descrição
+da vaga e idioma. Durante o processamento, o registro usa o status
+`PROCESSING`. Ao terminar, ele recebe `COMPLETED` e um resultado JSON com:
+
+- compatibilidade estimada de `0` a `100`;
+- resumo, pontos fortes, lacunas e informações ausentes;
+- recomendações para a candidatura;
+- sugestões de melhoria no currículo;
+- uma mensagem de candidatura que o usuário deve revisar;
+- uma observação sobre os limites da estimativa.
+
+Se a API externa falhar, o registro recebe `FAILED` e uma mensagem segura. O
+resultado auxilia a decisão do usuário, mas não garante contratação e não
+substitui sua revisão.
+
+### Fluxo da análise por IA
+
+```text
+Usuário cola a descrição e solicita a análise
+               |
+               v
+Backend consulta perfil + currículo no MySQL
+               |
+               v
+Responses API recebe vaga + dados profissionais + PDF
+               |
+               v
+JSON estruturado é validado com Zod
+               |
+               v
+Resultado fica salvo e aparece no histórico do usuário
+```
+
+O PDF é enviado diretamente na requisição em Base64 com `store: false`. O
+JobHunter AI não cria um arquivo permanente na Files API para esse fluxo.
 
 Nas rotas protegidas, o frontend envia:
 
@@ -648,6 +695,11 @@ Resposta esperada: `204 No Content`.
 - respostas de usuário nunca incluem `passwordHash`;
 - CORS permite apenas os endereços locais usados pelo frontend;
 - o arquivo `.env` é ignorado pelo Git;
+- a chave da OpenAI existe somente no backend e nunca entra no bundle Vue;
+- respostas da OpenAI usam `store: false`;
+- a análise não usa idade ou data de nascimento para calcular compatibilidade;
+- a IA é chamada somente após uma ação explícita do usuário;
+- a mensagem produzida pela IA é apresentada para revisão, sem envio automático;
 - senhas reais e tokens não devem ser colocados em prints, commits ou documentação.
 
 ## Comandos úteis
@@ -743,6 +795,13 @@ Authorization → Bearer Token
 
 O token expira depois de uma hora.
 
+### A análise retorna `429` ou informa limite da OpenAI
+
+Um erro `429` com o código `insufficient_quota` significa que a chave foi
+reconhecida, mas a organização está sem créditos ou atingiu seu limite de
+gastos. Revise o uso, os créditos e os limites na conta da OpenAI. Reiniciar o
+backend não resolve falta de cota.
+
 ## Testes e validações realizadas
 
 O backend possui quatro cenários automatizados:
@@ -779,6 +838,9 @@ Também foram aprovados:
 - perfil profissional salvo no MySQL;
 - envio e download autenticado de currículo PDF;
 - criação e listagem de vagas na fila de análise;
+- resposta estruturada da análise salva no MySQL com provedor simulado nos testes;
+- autenticação da chave da OpenAI e disponibilidade do modelo `gpt-5.6-sol`;
+- tratamento da resposta `429 insufficient_quota` quando não há créditos;
 - limpeza automática dos registros usados na verificação.
 
 ## Estado atual
@@ -802,19 +864,20 @@ Também foram aprovados:
 - [x] perfil profissional;
 - [x] currículo PDF protegido por usuário;
 - [x] aba Análise IA e fila persistente de vagas;
+- [x] processamento das vagas e currículos pela OpenAI;
+- [x] relatório estruturado em português e inglês;
 - [ ] recuperação de senha;
 - [ ] histórico das mudanças de etapa;
-- [ ] processamento das vagas pela OpenAI;
 - [ ] automações responsáveis com Playwright;
 - [ ] publicação em ambiente de produção.
 
 ## Próximas etapas
 
-1. configurar a chave da OpenAI somente no ambiente do backend;
-2. processar a fila e salvar a análise estruturada de cada vaga;
+1. adicionar um botão para transformar uma análise aprovada em candidatura;
+2. criar controle de consumo, limites por usuário e histórico de custos da IA;
 3. adicionar recuperação de senha e sessões mais completas;
 4. criar histórico e métricas reais do funil;
-5. avaliar automações com Playwright somente para ações autorizadas;
+5. planejar automações com Playwright com confirmação antes de cada envio;
 6. preparar a publicação com banco, arquivos e segredos de produção.
 
 ## Princípios
@@ -842,14 +905,16 @@ Mostre:
 - o fantasma original e a identidade visual roxa;
 - os temas claro e escuro com animação;
 - a troca entre português e inglês;
-- a busca, os filtros e o formulário de candidatura.
+- a busca, os filtros e o formulário de candidatura;
+- o envio de uma vaga para a IA e o relatório expansível.
 
 ### 3. Arquitetura
 
 Explique:
 
 > “O frontend foi construído em Vue 3. Ele conversa com uma API Node.js e
-> Express. A API usa Prisma para salvar os dados no MySQL.”
+> Express. A API usa Prisma para salvar os dados no MySQL e a Responses API para
+> comparar a vaga com o perfil e o currículo, devolvendo um JSON validado.”
 
 ### 4. Segurança
 

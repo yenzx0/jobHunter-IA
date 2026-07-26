@@ -14,6 +14,11 @@ const analysisSchema = z.object({
     .optional()
     .transform((value) => value || null),
   description: z.string().trim().min(80).max(15000),
+  language: z.enum(['pt-BR', 'en']).default('pt-BR'),
+})
+
+const retrySchema = z.object({
+  language: z.enum(['pt-BR', 'en']).default('pt-BR'),
 })
 
 export function createAnalysisRouter(service: AnalysisService, jwtSecret: string) {
@@ -39,6 +44,33 @@ export function createAnalysisRouter(service: AnalysisService, jwtSecret: string
 
     const analysis = await service.create(request.userId ?? '', result.data)
     response.status(201).json({ data: analysis })
+  })
+
+  router.post('/:id/retry', async (request, response) => {
+    const result = retrySchema.safeParse(request.body)
+    if (!result.success) {
+      response.status(400).json({
+        error: 'Idioma inválido.',
+        code: 'INVALID_ANALYSIS_LANGUAGE',
+      })
+      return
+    }
+
+    const analysis = await service.retry(
+      request.userId ?? '',
+      request.params.id ?? '',
+      result.data.language,
+    )
+
+    if (!analysis) {
+      response.status(404).json({
+        error: 'Análise não encontrada.',
+        code: 'ANALYSIS_NOT_FOUND',
+      })
+      return
+    }
+
+    response.json({ data: analysis })
   })
 
   router.delete('/:id', async (request, response) => {

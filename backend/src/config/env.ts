@@ -8,6 +8,8 @@ const envSchema = z.object({
   DATABASE_PASSWORD: z.string(),
   DATABASE_NAME: z.string().min(1),
   JWT_SECRET: z.string().min(32),
+  OPENAI_API_KEY: z.string().min(1),
+  OPENAI_MODEL: z.string().min(1).default('gpt-5.6-sol'),
   PORT: z.coerce.number().int().positive().default(3333),
 })
 
