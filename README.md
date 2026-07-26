@@ -291,6 +291,7 @@ usuário não consegue listar ou alterar candidaturas de outro.
 | `npm.cmd run type-check` | Verifica os tipos TypeScript |
 | `npm.cmd run build` | Gera o JavaScript de produção |
 | `npm.cmd test` | Executa os testes automatizados |
+| `npm.cmd run db:check` | Confirma a conexão com o MySQL sem alterar dados |
 | `npm.cmd run prisma:generate` | Atualiza o cliente Prisma |
 | `npm.cmd run prisma:migrate` | Cria ou aplica migrações em desenvolvimento |
 | `npm.cmd run prisma:studio` | Abre uma interface para visualizar o banco |
