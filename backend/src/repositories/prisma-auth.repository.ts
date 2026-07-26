@@ -1,5 +1,9 @@
 import type { PrismaClient } from '../generated/prisma/client.js'
-import type { AuthRepository, CreateUserInput } from './auth.repository.js'
+import type {
+  AuthRepository,
+  CreateUserInput,
+  UpdateUserInput,
+} from './auth.repository.js'
 
 export class PrismaAuthRepository implements AuthRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -14,5 +18,15 @@ export class PrismaAuthRepository implements AuthRepository {
 
   create(input: CreateUserInput) {
     return this.prisma.user.create({ data: input })
+  }
+
+  async update(id: string, input: UpdateUserInput) {
+    const user = await this.findById(id)
+    if (!user) return null
+
+    return this.prisma.user.update({
+      where: { id },
+      data: input,
+    })
   }
 }

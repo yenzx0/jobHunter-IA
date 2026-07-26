@@ -190,6 +190,34 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
   border-radius: 50%;
   background: #42a577;
 }
+.profile-heading-actions { display: flex; align-items: center; gap: 9px; }
+.profile-edit-button { padding: 7px 11px; font-size: 10px; }
+.profile-edit-form {
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.profile-locked-email {
+  grid-column: 1 / -1;
+  padding: 14px 15px;
+  display: grid;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--lavender);
+}
+.profile-locked-email > span {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.profile-locked-email strong { margin-top: 4px; overflow-wrap: anywhere; font-size: 12px; }
+.profile-locked-email small { margin-top: 3px; color: var(--muted); font-size: 9px; }
+.profile-form-error { grid-column: 1 / -1; }
+.profile-form-actions { grid-column: 1 / -1; padding-top: 0; }
+.profile-form-actions button:disabled { opacity: .65; cursor: wait; transform: none; }
 .profile-data {
   margin: 24px 0 0;
   display: grid;
@@ -594,6 +622,8 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
 .theme-dark .page-count strong { color: #c3a0e9; }
 .theme-dark .profile-hero-avatar { border-color: #211b2a; }
 .theme-dark .profile-status { color: #92d1ae; background: #21382c; }
+.theme-dark .profile-locked-email { background: #1a151f; border-color: var(--line); }
+.theme-dark .profile-form-error { color: #efa2b7; background: #3d222e; border-color: #633247; }
 .theme-dark .profile-data > div { background: #1a151f; border-color: var(--line); }
 .theme-dark .profile-data dd { color: var(--ink); }
 .theme-dark .profile-summary { background: linear-gradient(135deg, #2f1d48, #4b2b6b); }
@@ -747,6 +777,13 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
   .page-count strong { font-size: 25px; }
   .profile-hero-avatar { width: 66px; height: 66px; border-width: 5px; font-size: 19px; }
   .profile-data { grid-template-columns: 1fr; }
+  .profile-heading-actions { align-items: flex-end; flex-direction: column; }
+  .profile-edit-form { grid-template-columns: 1fr; }
+  .profile-locked-email,
+  .profile-form-error,
+  .profile-form-actions { grid-column: auto; }
+  .profile-form-actions { flex-direction: column-reverse; }
+  .profile-form-actions button { width: 100%; }
   .profile-numbers { gap: 5px; }
   .profile-numbers > div { padding: 10px 5px; }
   .account-actions { align-items: stretch; flex-direction: column; }

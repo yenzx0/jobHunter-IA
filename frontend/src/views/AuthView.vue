@@ -14,6 +14,7 @@ const errorMessage = ref('')
 const successMessage = ref('')
 const form = reactive({
   name: '',
+  age: null as number | null,
   email: '',
   password: '',
 })
@@ -44,9 +45,24 @@ async function submit() {
 
   try {
     if (submittingRegistration) {
-      await registerUser(form)
+      const age = Number(form.age)
+      if (!Number.isInteger(age) || age < 14 || age > 120) {
+        errorMessage.value = tr(
+          'Informe uma idade entre 14 e 120 anos.',
+          'Enter an age between 14 and 120.',
+        )
+        return
+      }
+
+      await registerUser({
+        name: form.name,
+        age,
+        email: form.email,
+        password: form.password,
+      })
       mode.value = 'login'
       form.password = ''
+      form.age = null
       successMessage.value = tr(
         'Conta criada com sucesso! Agora informe sua senha para entrar.',
         'Account created successfully! Now enter your password to sign in.',
@@ -156,6 +172,20 @@ document.documentElement.lang = locale.value
               minlength="2"
               required
               :placeholder="tr('Como podemos chamar você?', 'What should we call you?')"
+            />
+          </label>
+
+          <label v-if="isRegistering">
+            <span>{{ tr('Sua idade', 'Your age') }}</span>
+            <input
+              v-model.number="form.age"
+              name="age"
+              type="number"
+              inputmode="numeric"
+              min="14"
+              max="120"
+              required
+              :placeholder="tr('Ex.: 24', 'E.g. 24')"
             />
           </label>
 

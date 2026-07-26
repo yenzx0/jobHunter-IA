@@ -1,7 +1,11 @@
 import type { Request, Response } from 'express'
 import { HttpError } from '../errors/http-error.js'
 import type { AuthService } from '../services/auth.service.js'
-import { loginSchema, registerSchema } from '../validators/auth.schemas.js'
+import {
+  loginSchema,
+  registerSchema,
+  updateProfileSchema,
+} from '../validators/auth.schemas.js'
 
 function handleError(error: unknown, response: Response) {
   if (error instanceof HttpError) {
@@ -62,6 +66,25 @@ export function createAuthController(service: AuthService) {
     me: async (request: Request, response: Response) => {
       try {
         const user = await service.me(request.userId ?? '')
+        response.json({ data: user })
+      } catch (error) {
+        handleError(error, response)
+      }
+    },
+
+    updateMe: async (request: Request, response: Response) => {
+      const result = updateProfileSchema.safeParse(request.body)
+
+      if (!result.success) {
+        response.status(400).json({
+          error: 'Dados do perfil inválidos.',
+          fields: result.error.flatten().fieldErrors,
+        })
+        return
+      }
+
+      try {
+        const user = await service.updateProfile(request.userId ?? '', result.data)
         response.json({ data: user })
       } catch (error) {
         handleError(error, response)

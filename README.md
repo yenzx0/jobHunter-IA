@@ -38,6 +38,7 @@ candidaturas sem misturar seus dados com os de outros usuários.
 - temas claro e escuro com transição animada;
 - interface em português e inglês;
 - cadastro e login de usuários;
+- cadastro de idade e edição de nome/idade no perfil;
 - senhas protegidas com hash bcrypt;
 - sessão autenticada com JWT;
 - criação, listagem, edição e exclusão de candidaturas;
@@ -73,6 +74,8 @@ implementados.
 18. Testes de cadastro, login e rota protegida pelo Postman.
 19. Criação de testes automatizados e do diagnóstico `db:check`.
 20. Registro incremental das etapas no histórico do Git.
+21. Criação das páginas de candidaturas, vagas salvas e perfil.
+22. Inclusão da idade no cadastro e edição autenticada do perfil.
 
 ## Identidade visual
 
@@ -146,6 +149,7 @@ O banco possui atualmente duas entidades principais:
 User
 ├── id
 ├── name
+├── age
 ├── email (único)
 ├── passwordHash
 ├── createdAt
@@ -288,8 +292,9 @@ npm.cmd run prisma:generate
 npm.cmd run prisma:migrate
 ```
 
-Neste projeto, a migração inicial já cria as tabelas `User` e `Application`,
-seus índices e o relacionamento entre elas.
+Neste projeto, a migração inicial cria as tabelas `User` e `Application`, seus
+índices e o relacionamento entre elas. Uma segunda migração adiciona o campo
+opcional `age` às contas existentes.
 
 ## Como executar o projeto
 
@@ -342,7 +347,7 @@ Não abra `frontend/index.html` diretamente e não use o Live Server na porta
 
 1. Abra `http://localhost:5173`.
 2. Selecione **Criar conta**.
-3. Informe nome, e-mail e uma senha.
+3. Informe nome, idade, e-mail e uma senha.
 4. A senha precisa ter no mínimo 8 caracteres, uma letra maiúscula e um símbolo.
 5. Depois do cadastro, o sistema volta para a aba **Entrar** e solicita o login.
 6. Informe a senha novamente e clique em **Entrar no painel**.
@@ -359,7 +364,7 @@ renovação de sessão.
 | Visão geral | `/` | Resumo do funil e candidaturas recentes |
 | Candidaturas | `/candidaturas` | Lista completa com busca, filtros, edição e exclusão |
 | Vagas salvas | `/vagas-salvas` | Oportunidades marcadas com o status `Salva` |
-| Meu perfil | `/perfil` | Dados da conta, resumo da jornada e encerramento da sessão |
+| Meu perfil | `/perfil` | Edição de nome e idade, resumo da jornada e encerramento da sessão |
 
 Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona para
 `/entrar`, e o backend continua validando o JWT nas operações de dados.
@@ -379,6 +384,7 @@ Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona pa
 | `POST` | `/api/auth/register` | Não | Cria um usuário |
 | `POST` | `/api/auth/login` | Não | Valida credenciais e devolve um JWT |
 | `GET` | `/api/auth/me` | Sim | Retorna o usuário da sessão |
+| `PATCH` | `/api/auth/me` | Sim | Atualiza nome e idade do usuário |
 
 ### Candidaturas
 
@@ -441,6 +447,7 @@ Em **Body → raw → JSON**:
 ```json
 {
   "name": "Usuário de Demonstração",
+  "age": 24,
   "email": "demo@jobhunter.test",
   "password": "Senha@123"
 }
@@ -490,7 +497,27 @@ No Postman:
 Resposta esperada: `200 OK` com os dados do usuário. Sem token, a rota retorna
 `401 Unauthorized`.
 
-### 5. Criar uma candidatura
+### 5. Atualizar nome e idade
+
+```http
+PATCH http://localhost:3333/api/auth/me
+Authorization: Bearer SEU_TOKEN
+Content-Type: application/json
+```
+
+Body:
+
+```json
+{
+  "name": "Novo Nome",
+  "age": 25
+}
+```
+
+Resposta esperada: `200 OK` com os dados atualizados. A idade precisa ser um
+número inteiro entre 14 e 120.
+
+### 6. Criar uma candidatura
 
 ```http
 POST http://localhost:3333/api/applications
@@ -519,7 +546,7 @@ Valores aceitos:
 - `mode`: `Remoto`, `Híbrido` ou `Presencial`;
 - `status`: `Salva`, `Candidatado` ou `Entrevista`.
 
-### 6. Listar as candidaturas
+### 7. Listar as candidaturas
 
 ```http
 GET http://localhost:3333/api/applications
@@ -529,7 +556,7 @@ Authorization: Bearer SEU_TOKEN
 Resposta esperada: `200 OK` com as candidaturas pertencentes ao usuário do
 token.
 
-### 7. Atualizar uma candidatura
+### 8. Atualizar uma candidatura
 
 ```http
 PATCH http://localhost:3333/api/applications/ID_DA_CANDIDATURA
@@ -548,7 +575,7 @@ Body:
 
 Resposta esperada: `200 OK`.
 
-### 8. Excluir uma candidatura
+### 9. Excluir uma candidatura
 
 ```http
 DELETE http://localhost:3333/api/applications/ID_DA_CANDIDATURA
@@ -566,6 +593,7 @@ Resposta esperada: `204 No Content`.
 - middleware rejeita tokens ausentes, inválidos ou expirados;
 - candidaturas são consultadas sempre junto do `userId`;
 - entradas são validadas com Zod;
+- nome e idade só podem ser alterados pelo usuário autenticado;
 - respostas de usuário nunca incluem `passwordHash`;
 - CORS permite apenas os endereços locais usados pelo frontend;
 - o arquivo `.env` é ignorado pelo Git;
@@ -670,7 +698,7 @@ O backend possui quatro cenários automatizados:
 1. a rota `/api/health` responde corretamente;
 2. uma candidatura pode ser criada, listada, editada e excluída;
 3. as rotas de candidaturas exigem login e isolam dados por usuário;
-4. cadastro, login, senha incorreta e `/api/auth/me` funcionam.
+4. cadastro com idade, login, senha incorreta, consulta e edição do perfil funcionam.
 
 Executar:
 
@@ -709,6 +737,7 @@ Também foram aprovados:
 - [x] MySQL configurado;
 - [x] migração inicial aplicada;
 - [x] cadastro e login;
+- [x] idade no cadastro e edição de nome/idade no perfil;
 - [x] rotas protegidas com JWT;
 - [x] senhas com hash bcrypt;
 - [x] candidaturas persistidas no MySQL;
@@ -725,7 +754,7 @@ Também foram aprovados:
 
 1. testar cadastro e candidatura pela interface;
 2. adicionar recuperação de senha e sessões mais completas;
-3. modelar o perfil profissional;
+3. ampliar o perfil profissional com habilidades, experiência e preferências;
 4. criar histórico e métricas reais do funil;
 5. integrar IA com consentimento e transparência;
 6. avaliar automações com Playwright somente para ações autorizadas;
@@ -778,9 +807,10 @@ Explique:
 1. cadastre ou autentique um usuário;
 2. mostre o token retornado sem compartilhá-lo;
 3. consulte `/api/auth/me`;
-4. crie uma candidatura;
-5. liste e atualize o status;
-6. abra o painel Vue e mostre a persistência.
+4. edite nome e idade no perfil;
+5. crie uma candidatura;
+6. liste e atualize o status;
+7. abra o painel Vue e mostre a persistência.
 
 ### 6. Encerramento
 

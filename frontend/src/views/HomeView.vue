@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import {
@@ -10,6 +10,7 @@ import {
   listApplications,
   removeApplication,
   updateApplication,
+  updateCurrentUser,
   type ApiApplication,
   type AuthUser,
 } from '@/services/api'
@@ -25,6 +26,9 @@ const applications = ref<Application[]>([])
 const currentUser = ref<AuthUser | null>(null)
 const isLoadingApplications = ref(true)
 const isSavingApplication = ref(false)
+const isEditingProfile = ref(false)
+const isSavingProfile = ref(false)
+const profileError = ref('')
 const loadError = ref('')
 const query = ref('')
 const activeFilter = ref<'Todas' | ApplicationStatus>('Todas')
@@ -39,6 +43,10 @@ const toastMessage = ref('')
 const locale = ref<Locale>((localStorage.getItem('jobhunter-locale') as Locale) || 'pt-BR')
 const theme = ref<Theme>((localStorage.getItem('jobhunter-theme') as Theme) || 'light')
 const isThemeChanging = ref(false)
+const profileForm = reactive({
+  name: '',
+  age: null as number | null,
+})
 let themeAnimationTimer: number | undefined
 
 const userName = computed(() => currentUser.value?.name || 'Murilo')
@@ -277,6 +285,58 @@ function apiErrorMessage(error: unknown) {
   return error instanceof ApiError
     ? error.message
     : tr('Tente novamente em alguns instantes.', 'Please try again in a moment.')
+}
+
+function openProfileEditor() {
+  profileForm.name = currentUser.value?.name || ''
+  profileForm.age = currentUser.value?.age ?? null
+  profileError.value = ''
+  isEditingProfile.value = true
+}
+
+function cancelProfileEditor() {
+  profileError.value = ''
+  isEditingProfile.value = false
+}
+
+async function saveProfile() {
+  const name = profileForm.name.trim()
+  const age = Number(profileForm.age)
+
+  if (name.length < 2) {
+    profileError.value = tr(
+      'Informe um nome com pelo menos 2 caracteres.',
+      'Enter a name with at least 2 characters.',
+    )
+    return
+  }
+
+  if (!Number.isInteger(age) || age < 14 || age > 120) {
+    profileError.value = tr(
+      'Informe uma idade entre 14 e 120 anos.',
+      'Enter an age between 14 and 120.',
+    )
+    return
+  }
+
+  isSavingProfile.value = true
+  profileError.value = ''
+
+  try {
+    currentUser.value = await updateCurrentUser({ name, age })
+    isEditingProfile.value = false
+    showToast(
+      tr('Perfil atualizado!', 'Profile updated!'),
+      tr(
+        'Seu nome e sua idade foram salvos no banco.',
+        'Your name and age were saved to the database.',
+      ),
+    )
+  } catch (error) {
+    profileError.value = apiErrorMessage(error)
+  } finally {
+    isSavingProfile.value = false
+  }
 }
 
 async function loadDashboard() {
@@ -683,10 +743,67 @@ onBeforeUnmount(() => {
                 <p class="eyebrow">{{ tr('DADOS PESSOAIS', 'PERSONAL DETAILS') }}</p>
                 <h2>{{ userName }}</h2>
               </div>
-              <span class="profile-status"><i></i>{{ tr('Conta ativa', 'Active account') }}</span>
+              <div class="profile-heading-actions">
+                <span class="profile-status"><i></i>{{ tr('Conta ativa', 'Active account') }}</span>
+                <button
+                  v-if="!isEditingProfile"
+                  class="secondary-button profile-edit-button"
+                  type="button"
+                  @click="openProfileEditor"
+                >
+                  <span aria-hidden="true">✎</span> {{ tr('Editar perfil', 'Edit profile') }}
+                </button>
+              </div>
             </div>
 
-            <dl class="profile-data">
+            <form v-if="isEditingProfile" class="profile-edit-form" @submit.prevent="saveProfile">
+              <label class="form-field">
+                <span>{{ tr('Nome', 'Name') }} <b>*</b></span>
+                <input
+                  v-model.trim="profileForm.name"
+                  name="profile-name"
+                  type="text"
+                  autocomplete="name"
+                  minlength="2"
+                  maxlength="120"
+                  required
+                />
+              </label>
+
+              <label class="form-field">
+                <span>{{ tr('Idade', 'Age') }} <b>*</b></span>
+                <input
+                  v-model.number="profileForm.age"
+                  name="profile-age"
+                  type="number"
+                  inputmode="numeric"
+                  min="14"
+                  max="120"
+                  required
+                />
+              </label>
+
+              <div class="profile-locked-email">
+                <span>{{ tr('E-mail da conta', 'Account email') }}</span>
+                <strong>{{ currentUser?.email }}</strong>
+                <small>{{ tr('O e-mail não pode ser alterado nesta etapa.', 'Email cannot be changed at this stage.') }}</small>
+              </div>
+
+              <p v-if="profileError" class="auth-error profile-form-error" role="alert">
+                {{ profileError }}
+              </p>
+
+              <div class="form-actions profile-form-actions">
+                <button class="secondary-button" type="button" :disabled="isSavingProfile" @click="cancelProfileEditor">
+                  {{ tr('Cancelar', 'Cancel') }}
+                </button>
+                <button class="primary-button" type="submit" :disabled="isSavingProfile">
+                  {{ isSavingProfile ? tr('Salvando...', 'Saving...') : tr('Salvar perfil', 'Save profile') }}
+                </button>
+              </div>
+            </form>
+
+            <dl v-else class="profile-data">
               <div>
                 <dt>{{ tr('Nome', 'Name') }}</dt>
                 <dd>{{ userName }}</dd>
@@ -694,6 +811,16 @@ onBeforeUnmount(() => {
               <div>
                 <dt>{{ tr('E-mail', 'Email') }}</dt>
                 <dd>{{ currentUser?.email || tr('Carregando...', 'Loading...') }}</dd>
+              </div>
+              <div>
+                <dt>{{ tr('Idade', 'Age') }}</dt>
+                <dd>
+                  {{
+                    currentUser?.age
+                      ? tr(`${currentUser.age} anos`, `${currentUser.age} years old`)
+                      : tr('Não informada', 'Not provided')
+                  }}
+                </dd>
               </div>
               <div>
                 <dt>{{ tr('Membro desde', 'Member since') }}</dt>

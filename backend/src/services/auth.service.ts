@@ -8,6 +8,7 @@ function publicUser(user: AuthUser) {
     id: user.id,
     email: user.email,
     name: user.name,
+    age: user.age,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   }
@@ -19,7 +20,7 @@ export class AuthService {
     private readonly jwtSecret: string,
   ) {}
 
-  async register(input: { email: string; password: string; name: string }) {
+  async register(input: { email: string; password: string; name: string; age: number }) {
     const existingUser = await this.repository.findByEmail(input.email)
 
     if (existingUser) {
@@ -30,6 +31,7 @@ export class AuthService {
     const user = await this.repository.create({
       email: input.email,
       name: input.name,
+      age: input.age,
       passwordHash,
     })
 
@@ -55,6 +57,16 @@ export class AuthService {
 
   async me(userId: string) {
     const user = await this.repository.findById(userId)
+
+    if (!user) {
+      throw new HttpError(404, 'Usuário não encontrado.', 'USER_NOT_FOUND')
+    }
+
+    return publicUser(user)
+  }
+
+  async updateProfile(userId: string, input: { name: string; age: number }) {
+    const user = await this.repository.update(userId, input)
 
     if (!user) {
       throw new HttpError(404, 'Usuário não encontrado.', 'USER_NOT_FOUND')
