@@ -11,4 +11,11 @@ export type Application = {
   status: ApplicationStatus
   updated: string
   initials: string
+  jobUrl?: string
+  notes?: string
 }
+
+export type ApplicationDraft = Pick<
+  Application,
+  'company' | 'role' | 'location' | 'mode' | 'status' | 'jobUrl' | 'notes'
+>

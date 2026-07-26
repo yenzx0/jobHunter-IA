@@ -145,6 +145,8 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
 .form-field input:focus,
 .form-field select:focus,
 .form-field textarea:focus { border-color: #9a6ac8; box-shadow: 0 0 0 3px rgba(129,85,199,.13); }
+.form-field.has-error input { border-color: #d35476; box-shadow: 0 0 0 3px rgba(211,84,118,.1); }
+.field-error { color: #c9496d; font-size: 10px; }
 .form-field-full,
 .form-coming-next,
 .form-actions { grid-column: 1 / -1; }
@@ -155,6 +157,32 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 3px; }
 .secondary-button { padding: 10px 17px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--surface); font-weight: 700; cursor: pointer; }
 .primary-button:disabled { opacity: .48; box-shadow: none; cursor: not-allowed; transform: none; }
+.success-toast {
+  position: fixed;
+  z-index: 50;
+  right: 24px;
+  bottom: 24px;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 15px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border: 1px solid #cce8da;
+  border-radius: 15px;
+  color: #225b43;
+  background: #f2fbf6;
+  box-shadow: 0 18px 45px rgba(21,69,47,.16);
+  animation: toast-in .35s ease both;
+}
+.success-toast > span { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: #42a577; font-weight: 900; }
+.success-toast > div { display: grid; flex: 1; }
+.success-toast strong { font-size: 12px; }
+.success-toast small { color: #5e7c6e; font-size: 10px; }
+.success-toast > button { border: 0; color: #5e7c6e; background: transparent; font-size: 20px; cursor: pointer; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 
 .theme-dark {
   --ink: #f2edf7;
@@ -210,6 +238,9 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
 .theme-dark .form-field input::placeholder,
 .theme-dark .form-field textarea::placeholder { color: #7f758a; }
 .theme-dark .form-coming-next { background: #2b2334; }
+.theme-dark .success-toast { color: #d9f4e6; background: #1d3329; border-color: #315443; }
+.theme-dark .success-toast small,
+.theme-dark .success-toast > button { color: #9bc3ad; }
 
 .theme-changing::after {
   content: "";
@@ -296,6 +327,7 @@ footer { padding: 24px 0 0; color: #aaa3b2; text-align: center; font-size: 9px; 
   .form-actions { grid-column: auto; }
   .form-actions { flex-direction: column-reverse; }
   .form-actions button { width: 100%; }
+  .success-toast { right: 16px; bottom: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

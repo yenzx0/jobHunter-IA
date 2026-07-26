@@ -207,7 +207,8 @@ visualizar a aplicação.
 - [x] primeira tela responsiva do painel com dados demonstrativos;
 - [x] temas claro e escuro com preferência salva no navegador;
 - [x] interface em português e inglês;
-- [ ] cadastro e edição de candidaturas;
+- [x] cadastro de candidaturas com validação e armazenamento local provisório;
+- [ ] edição e exclusão de candidaturas;
 - [ ] backend Node.js;
 - [ ] banco de dados;
 - [ ] autenticação;
@@ -239,3 +240,7 @@ visualizar a aplicação.
 
 Este projeto está em desenvolvimento e ainda não deve ser usado para armazenar
 dados pessoais reais ou executar candidaturas.
+
+As candidaturas adicionadas nesta fase são armazenadas somente no navegador
+atual, como recurso provisório para o protótipo. Elas não são sincronizadas,
+possuem autenticação ou substituem o banco de dados planejado.

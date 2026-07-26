@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import ApplicationForm from '@/components/ApplicationForm.vue'
-import type { Application, ApplicationStatus } from '@/types/application'
+import type { Application, ApplicationDraft, ApplicationStatus } from '@/types/application'
 
 type Locale = 'pt-BR' | 'en'
 type Theme = 'light' | 'dark'
 
-const applications: Application[] = [
+const demoApplications: Application[] = [
   {
     id: 'nuvem-labs-frontend',
     company: 'Nuvem Labs',
@@ -39,10 +39,24 @@ const applications: Application[] = [
   },
 ]
 
+const storageKey = 'jobhunter-local-applications'
+
+function loadLocalApplications(): Application[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || '[]')
+    return Array.isArray(saved) ? saved : []
+  } catch {
+    return []
+  }
+}
+
+const localApplications = ref<Application[]>(loadLocalApplications())
+const applications = computed(() => [...localApplications.value, ...demoApplications])
 const query = ref('')
 const activeFilter = ref<'Todas' | ApplicationStatus>('Todas')
 const showNotice = ref(false)
 const showApplicationForm = ref(false)
+const showSuccessToast = ref(false)
 const locale = ref<Locale>((localStorage.getItem('jobhunter-locale') as Locale) || 'pt-BR')
 const theme = ref<Theme>((localStorage.getItem('jobhunter-theme') as Theme) || 'light')
 const isThemeChanging = ref(false)
@@ -78,13 +92,17 @@ function translateMode(mode: string) {
 
 function translateUpdated(updated: string) {
   if (locale.value === 'pt-BR') return updated
-  return updated.replace('Hoje', 'Today').replace('Ontem', 'Yesterday').replace('jul', 'Jul')
+  return updated
+    .replace('Agora', 'Just now')
+    .replace('Hoje', 'Today')
+    .replace('Ontem', 'Yesterday')
+    .replace('jul', 'Jul')
 }
 
 const filteredApplications = computed(() => {
   const normalizedQuery = query.value.trim().toLocaleLowerCase(locale.value)
 
-  return applications.filter((application) => {
+  return applications.value.filter((application) => {
     const matchesFilter =
       activeFilter.value === 'Todas' || application.status === activeFilter.value
     const matchesQuery =
@@ -99,6 +117,32 @@ const filteredApplications = computed(() => {
 
 function openDemoNotice() {
   showNotice.value = true
+}
+
+function createInitials(company: string) {
+  return company
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0]?.toLocaleUpperCase('pt-BR'))
+    .join('')
+}
+
+function saveApplication(draft: ApplicationDraft) {
+  const newApplication: Application = {
+    ...draft,
+    id: crypto.randomUUID(),
+    initials: createInitials(draft.company),
+    updated: 'Agora',
+  }
+
+  localApplications.value.unshift(newApplication)
+  localStorage.setItem(storageKey, JSON.stringify(localApplications.value))
+  showApplicationForm.value = false
+  showSuccessToast.value = true
+  window.setTimeout(() => {
+    showSuccessToast.value = false
+  }, 3500)
 }
 
 function toggleTheme() {
@@ -220,7 +264,7 @@ document.documentElement.lang = locale.value
       <section class="summary-grid" :aria-label="tr('Resumo das candidaturas', 'Application summary')">
         <article class="stat-card">
           <div class="stat-icon violet" aria-hidden="true">↗</div>
-          <div><span>{{ tr('Candidaturas', 'Applications') }}</span><strong>12</strong></div>
+          <div><span>{{ tr('Candidaturas', 'Applications') }}</span><strong>{{ 12 + localApplications.length }}</strong></div>
           <small><b>+3</b> {{ tr('nesta semana', 'this week') }}</small>
         </article>
         <article class="stat-card">
@@ -339,7 +383,17 @@ document.documentElement.lang = locale.value
       v-if="showApplicationForm"
       :locale="locale"
       @close="showApplicationForm = false"
+      @submit="saveApplication"
     />
+
+    <div v-if="showSuccessToast" class="success-toast" role="status" aria-live="polite">
+      <span aria-hidden="true">✓</span>
+      <div>
+        <strong>{{ tr('Candidatura salva!', 'Application saved!') }}</strong>
+        <small>{{ tr('Ela já aparece no topo da sua lista.', 'It is now at the top of your list.') }}</small>
+      </div>
+      <button type="button" :aria-label="tr('Fechar aviso', 'Close notification')" @click="showSuccessToast = false">×</button>
+    </div>
 
     <div v-if="showNotice" class="modal-backdrop" @click.self="showNotice = false">
       <section class="demo-modal" role="dialog" aria-modal="true" aria-labelledby="demo-title">

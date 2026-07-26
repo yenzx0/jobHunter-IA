@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
+import type { ApplicationDraft, ApplicationStatus, WorkMode } from '@/types/application'
 
 const props = defineProps<{
   locale: 'pt-BR' | 'en'
@@ -7,9 +8,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
+  submit: [application: ApplicationDraft]
 }>()
 
-const form = reactive({
+const form = reactive<ApplicationDraft>({
   company: '',
   role: '',
   location: '',
@@ -19,8 +21,44 @@ const form = reactive({
   notes: '',
 })
 
+type RequiredField = 'company' | 'role' | 'location' | 'jobUrl'
+
+const errors = reactive<Partial<Record<RequiredField, string>>>({})
+
 function tr(portuguese: string, english: string) {
   return props.locale === 'pt-BR' ? portuguese : english
+}
+
+function validateForm() {
+  errors.company = form.company ? '' : tr('Informe a empresa.', 'Enter the company.')
+  errors.role = form.role ? '' : tr('Informe o cargo.', 'Enter the role.')
+  errors.location = form.location ? '' : tr('Informe a localização.', 'Enter the location.')
+
+  if (form.jobUrl) {
+    try {
+      const url = new URL(form.jobUrl)
+      errors.jobUrl =
+        url.protocol === 'http:' || url.protocol === 'https:'
+          ? ''
+          : tr('Use um link começando com http:// ou https://.', 'Use a link starting with http:// or https://.')
+    } catch {
+      errors.jobUrl = tr('Informe um link válido.', 'Enter a valid link.')
+    }
+  } else {
+    errors.jobUrl = ''
+  }
+
+  return !Object.values(errors).some(Boolean)
+}
+
+function submitForm() {
+  if (!validateForm()) return
+
+  emit('submit', {
+    ...form,
+    mode: form.mode as WorkMode,
+    status: form.status as ApplicationStatus,
+  })
 }
 </script>
 
@@ -52,8 +90,8 @@ function tr(portuguese: string, english: string) {
         </button>
       </div>
 
-      <form class="application-form" @submit.prevent>
-        <label class="form-field">
+      <form class="application-form" novalidate @submit.prevent="submitForm">
+        <label class="form-field" :class="{ 'has-error': errors.company }">
           <span>{{ tr('Empresa', 'Company') }} <b>*</b></span>
           <input
             v-model.trim="form.company"
@@ -62,10 +100,14 @@ function tr(portuguese: string, english: string) {
             autocomplete="organization"
             :placeholder="tr('Ex.: Nuvem Labs', 'E.g. Nuvem Labs')"
             required
+            :aria-invalid="Boolean(errors.company)"
+            aria-describedby="company-error"
+            @input="errors.company = ''"
           />
+          <small v-if="errors.company" id="company-error" class="field-error">{{ errors.company }}</small>
         </label>
 
-        <label class="form-field">
+        <label class="form-field" :class="{ 'has-error': errors.role }">
           <span>{{ tr('Cargo', 'Role') }} <b>*</b></span>
           <input
             v-model.trim="form.role"
@@ -74,10 +116,14 @@ function tr(portuguese: string, english: string) {
             autocomplete="organization-title"
             :placeholder="tr('Ex.: Frontend Júnior', 'E.g. Junior Frontend')"
             required
+            :aria-invalid="Boolean(errors.role)"
+            aria-describedby="role-error"
+            @input="errors.role = ''"
           />
+          <small v-if="errors.role" id="role-error" class="field-error">{{ errors.role }}</small>
         </label>
 
-        <label class="form-field">
+        <label class="form-field" :class="{ 'has-error': errors.location }">
           <span>{{ tr('Localização', 'Location') }} <b>*</b></span>
           <input
             v-model.trim="form.location"
@@ -86,10 +132,14 @@ function tr(portuguese: string, english: string) {
             autocomplete="address-level2"
             :placeholder="tr('Ex.: São Paulo, SP', 'E.g. São Paulo, SP')"
             required
+            :aria-invalid="Boolean(errors.location)"
+            aria-describedby="location-error"
+            @input="errors.location = ''"
           />
+          <small v-if="errors.location" id="location-error" class="field-error">{{ errors.location }}</small>
         </label>
 
-        <label class="form-field">
+        <label class="form-field" :class="{ 'has-error': errors.jobUrl }">
           <span>{{ tr('Modalidade', 'Work mode') }} <b>*</b></span>
           <select v-model="form.mode" name="mode" required>
             <option value="Remoto">{{ tr('Remoto', 'Remote') }}</option>
@@ -115,7 +165,11 @@ function tr(portuguese: string, english: string) {
             type="url"
             placeholder="https://"
             inputmode="url"
+            :aria-invalid="Boolean(errors.jobUrl)"
+            aria-describedby="url-error"
+            @input="errors.jobUrl = ''"
           />
+          <small v-if="errors.jobUrl" id="url-error" class="field-error">{{ errors.jobUrl }}</small>
         </label>
 
         <label class="form-field form-field-full">
@@ -136,11 +190,11 @@ function tr(portuguese: string, english: string) {
         <div class="form-coming-next">
           <span aria-hidden="true">✦</span>
           <p>
-            <strong>{{ tr('Próxima etapa:', 'Next step:') }}</strong>
+            <strong>{{ tr('Salvamento local:', 'Local saving:') }}</strong>
             {{
               tr(
-                'vamos validar e ativar o salvamento destes dados.',
-                'we will validate and enable saving this data.',
+                'os dados ficarão somente neste navegador até criarmos o banco de dados.',
+                'data will remain only in this browser until we build the database.',
               )
             }}
           </p>
@@ -150,7 +204,7 @@ function tr(portuguese: string, english: string) {
           <button class="secondary-button" type="button" @click="emit('close')">
             {{ tr('Cancelar', 'Cancel') }}
           </button>
-          <button class="primary-button" type="submit" disabled>
+          <button class="primary-button" type="submit">
             {{ tr('Salvar candidatura', 'Save application') }}
           </button>
         </div>
