@@ -42,7 +42,7 @@ const birthDateSchema = z
     if (!date) return false
     const age = calculateAge(date)
     return age >= 14 && age <= 120
-  }, 'A idade calculada precisa estar entre 14 e 120 anos.')
+  }, 'A data de nascimento está fora do intervalo permitido.')
   .transform((value) => parseBirthDate(value) as Date)
 
 export const registerSchema = z.object({

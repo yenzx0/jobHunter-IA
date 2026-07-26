@@ -516,7 +516,7 @@ Body:
 ```
 
 Resposta esperada: `200 OK` com os dados atualizados. A data deve usar
-`DD/MM/AAAA`, existir no calendário e resultar em uma idade entre 14 e 120 anos.
+`DD/MM/AAAA`, existir no calendário e atender à idade mínima de 14 anos.
 
 ### 6. Criar uma candidatura
 

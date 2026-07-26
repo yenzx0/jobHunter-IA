@@ -52,8 +52,8 @@ async function submit() {
     if (submittingRegistration) {
       if (!isAllowedBirthDate(form.birthDate)) {
         errorMessage.value = tr(
-          'Informe uma data válida no formato DD/MM/AAAA. A idade deve estar entre 14 e 120 anos.',
-          'Enter a valid date in DD/MM/YYYY format. Age must be between 14 and 120.',
+          'Informe uma data válida no formato DD/MM/AAAA. É necessário ter pelo menos 14 anos.',
+          'Enter a valid date in DD/MM/YYYY format. You must be at least 14 years old.',
         )
         return
       }
