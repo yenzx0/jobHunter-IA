@@ -30,16 +30,25 @@ export type ResumeMetadata = {
 }
 
 export type VacancyAnalysisResult = {
-  matchScore: number
-  verdict: 'LOW' | 'MEDIUM' | 'HIGH'
+  compatibilityScore: number
+  recommended: boolean
+  compatibilityLevel: 'LOW' | 'MODERATE' | 'GOOD' | 'HIGH'
   summary: string
+  matchedSkills: string[]
+  missingRequirements: string[]
   strengths: string[]
-  gaps: string[]
-  missingInformation: string[]
-  recommendations: string[]
+  risks: string[]
   resumeSuggestions: string[]
   applicationMessage: string
-  confidenceNote: string
+  scoreBreakdown: {
+    technicalSkills: number
+    experience: number
+    education: number
+    locationAndWorkModel: number
+    additionalRequirements: number
+  }
+  hasMissingMandatoryRequirement: boolean
+  scoringVersion: string
 }
 
 export type VacancyAnalysis = {
@@ -51,9 +60,48 @@ export type VacancyAnalysis = {
   status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
   result: VacancyAnalysisResult | null
   error: string | null
+  vacancyId: string | null
   userId: string
   createdAt: string
   updatedAt: string
+}
+
+export type JobVacancy = {
+  id: string
+  title: string
+  company: string
+  platform: string | null
+  location: string | null
+  workModel: string | null
+  jobUrl: string | null
+  description: string
+  publishedAt: string | null
+  status: string
+  compatibilityScore: number | null
+  recommended: boolean | null
+  userId: string
+  createdAt: string
+  updatedAt: string
+  latestAnalysis: {
+    id: string
+    status: VacancyAnalysis['status']
+    result: VacancyAnalysisResult | null
+    error: string | null
+    createdAt: string
+  } | null
+}
+
+export type AuditEntry = {
+  id: string
+  userId: string
+  actionType: string
+  entityType: string
+  entityId: string | null
+  platform: string | null
+  status: string
+  summary: string
+  metadata: Record<string, unknown> | null
+  createdAt: string
 }
 
 export type ApiApplication = Omit<ApplicationDraft, 'jobUrl' | 'notes'> & {
@@ -72,6 +120,7 @@ type ApiEnvelope<T> = {
 type ApiErrorBody = {
   error?: string
   code?: string
+  data?: unknown
 }
 
 export class ApiError extends Error {
@@ -79,6 +128,7 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    readonly data?: unknown,
   ) {
     super(message)
   }
@@ -134,6 +184,7 @@ async function request<T>(
       errorBody?.error || 'Não foi possível concluir a operação.',
       response.status,
       errorBody?.code,
+      errorBody?.data,
     )
   }
 
@@ -275,6 +326,9 @@ export async function listAnalyses() {
 export async function createAnalysis(input: {
   role: string
   company: string
+  platform?: string
+  location?: string
+  workModel?: string
   jobUrl: string
   description: string
   language: 'pt-BR' | 'en'
@@ -301,6 +355,52 @@ export async function retryAnalysis(id: string, language: 'pt-BR' | 'en') {
       method: 'POST',
       body: JSON.stringify({ language }),
     },
+    true,
+  )
+  return response.data
+}
+
+export async function listVacancies(filters: {
+  status?: string
+  minimumScore?: number
+} = {}) {
+  const params = new URLSearchParams()
+  if (filters.status) params.set('status', filters.status)
+  if (filters.minimumScore !== undefined) {
+    params.set('minimumScore', String(filters.minimumScore))
+  }
+  const suffix = params.size ? `?${params.toString()}` : ''
+  const response = await request<ApiEnvelope<JobVacancy[]>>(
+    `/vacancies${suffix}`,
+    {},
+    true,
+  )
+  return response.data
+}
+
+export async function removeVacancy(id: string) {
+  await request<null>(`/vacancies/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function listAuditEntries(filters: {
+  actionType?: string
+  status?: string
+  platform?: string
+  dateFrom?: string
+  dateTo?: string
+} = {}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (!value) continue
+    params.set(
+      key,
+      key === 'dateTo' ? `${value}T23:59:59.999` : value,
+    )
+  }
+  const suffix = params.size ? `?${params.toString()}` : ''
+  const response = await request<ApiEnvelope<AuditEntry[]>>(
+    `/audit${suffix}`,
+    {},
     true,
   )
   return response.data

@@ -2,8 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AiAnalysisPage from '@/components/AiAnalysisPage.vue'
+import AuditPage from '@/components/AuditPage.vue'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import ResumeCard from '@/components/ResumeCard.vue'
+import VacanciesPage from '@/components/VacanciesPage.vue'
 import {
   calculateStoredAge,
   formatBirthDateInput,
@@ -26,7 +28,14 @@ import type { Application, ApplicationDraft, ApplicationStatus } from '@/types/a
 
 type Locale = 'pt-BR' | 'en'
 type Theme = 'light' | 'dark'
-type DashboardPage = 'home' | 'applications' | 'saved-jobs' | 'profile' | 'ai-analysis'
+type DashboardPage =
+  | 'home'
+  | 'applications'
+  | 'saved-jobs'
+  | 'profile'
+  | 'ai-analysis'
+  | 'vacancies'
+  | 'audit'
 
 const router = useRouter()
 const route = useRoute()
@@ -65,7 +74,7 @@ const profileForm = reactive({
 })
 let themeAnimationTimer: number | undefined
 
-const userName = computed(() => currentUser.value?.name || 'Murilo')
+const userName = computed(() => currentUser.value?.name || tr('Pessoa candidata', 'Candidate'))
 const firstName = computed(() => userName.value.split(/\s+/)[0] || userName.value)
 const userInitials = computed(() => createInitials(userName.value) || 'JH')
 const appliedCount = computed(
@@ -79,7 +88,7 @@ const savedCount = computed(
 )
 const activePage = computed<DashboardPage>(() => {
   const routeName = String(route.name)
-  return ['applications', 'saved-jobs', 'profile', 'ai-analysis'].includes(routeName)
+  return ['applications', 'saved-jobs', 'profile', 'ai-analysis', 'vacancies', 'audit'].includes(routeName)
     ? (routeName as DashboardPage)
     : 'home'
 })
@@ -465,8 +474,14 @@ onBeforeUnmount(() => {
           <span aria-hidden="true">☆</span> {{ tr('Vagas salvas', 'Saved jobs') }}
           <b v-if="savedCount">{{ savedCount }}</b>
         </RouterLink>
+        <RouterLink class="nav-link" to="/vagas">
+          <span aria-hidden="true">◎</span> {{ tr('Painel de vagas', 'Job dashboard') }}
+        </RouterLink>
         <RouterLink class="nav-link" to="/analise-ia">
           <span aria-hidden="true">✦</span> {{ tr('Análise IA', 'AI analysis') }}
+        </RouterLink>
+        <RouterLink class="nav-link" to="/auditoria">
+          <span aria-hidden="true">☷</span> {{ tr('Auditoria', 'Audit') }}
         </RouterLink>
         <RouterLink class="nav-link" to="/perfil">
           <span aria-hidden="true">♙</span> {{ tr('Meu perfil', 'My profile') }}
@@ -511,7 +526,7 @@ onBeforeUnmount(() => {
             <span aria-hidden="true">{{ theme === 'light' ? '☾' : '☀' }}</span>
           </button>
           <button
-            v-if="!['profile', 'ai-analysis'].includes(activePage)"
+            v-if="!['profile', 'ai-analysis', 'vacancies', 'audit'].includes(activePage)"
             class="primary-button"
             type="button"
             @click="openNewApplication"
@@ -530,9 +545,9 @@ onBeforeUnmount(() => {
           <span class="mobile-tab-icon" aria-hidden="true">▣</span>
           <span>{{ tr('Candidaturas', 'Applications') }}</span>
         </RouterLink>
-        <RouterLink to="/vagas-salvas">
-          <span class="mobile-tab-icon" aria-hidden="true">☆</span>
-          <span>{{ tr('Salvas', 'Saved') }}</span>
+        <RouterLink to="/vagas">
+          <span class="mobile-tab-icon" aria-hidden="true">◎</span>
+          <span>{{ tr('Vagas', 'Jobs') }}</span>
         </RouterLink>
         <RouterLink to="/analise-ia">
           <span class="mobile-tab-icon" aria-hidden="true">✦</span>
@@ -545,6 +560,8 @@ onBeforeUnmount(() => {
       </nav>
 
       <AiAnalysisPage v-if="activePage === 'ai-analysis'" :locale="locale" />
+      <VacanciesPage v-if="activePage === 'vacancies'" :locale="locale" />
+      <AuditPage v-if="activePage === 'audit'" :locale="locale" />
 
       <section v-if="activePage === 'home'" class="welcome">
         <div>
@@ -1036,9 +1053,14 @@ onBeforeUnmount(() => {
               <h2>{{ tr('Controle da conta', 'Account controls') }}</h2>
               <p>{{ tr('Encerre o acesso neste navegador quando terminar.', 'Sign out on this browser when you are done.') }}</p>
             </div>
-            <button class="danger-button" type="button" @click="logout">
-              {{ tr('Sair da minha conta', 'Sign out of my account') }}
-            </button>
+            <div class="account-action-buttons">
+              <RouterLink class="secondary-button" to="/auditoria">
+                {{ tr('Ver auditoria', 'View audit') }}
+              </RouterLink>
+              <button class="danger-button" type="button" @click="logout">
+                {{ tr('Sair da minha conta', 'Sign out of my account') }}
+              </button>
+            </div>
           </article>
         </div>
       </section>

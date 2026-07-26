@@ -1,75 +1,231 @@
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js'
-import type { AnalysisProvider } from './analysis-provider.js'
+import {
+  finalizeVacancyAnalysis,
+  normalizeStoredAnalysisResult,
+} from '../analysis/analysis-result.js'
+import { GeminiError, mapGeminiApiError } from '../ai/ai-errors.js'
+import type { GeminiService } from '../ai/gemini-service.js'
+import { VACANCY_ANALYSIS_PROMPT_VERSION } from '../ai/prompts/vacancy-analysis-prompt.js'
+import type { AuditService } from './audit.service.js'
 
 export type CreateAnalysisInput = {
   role: string
   company: string
+  platform?: string | null
+  location?: string | null
+  workModel?: string | null
   jobUrl?: string | null
+  publishedAt?: Date | null
   description: string
   language: 'pt-BR' | 'en'
+}
+
+export class AnalysisProcessingError extends Error {
+  readonly code: GeminiError['code']
+  readonly status: number
+
+  constructor(
+    error: GeminiError,
+    readonly analysis: unknown,
+  ) {
+    super(error.message)
+    this.name = 'AnalysisProcessingError'
+    this.code = error.code
+    this.status = error.status
+  }
 }
 
 export class AnalysisService {
   constructor(
     private readonly prisma: PrismaClient,
-    private readonly provider: AnalysisProvider,
+    private readonly geminiService: GeminiService,
+    private readonly auditService: AuditService,
+    private readonly minimumCompatibilityScore: number,
   ) {}
 
-  list(userId: string) {
-    return this.prisma.vacancyAnalysis.findMany({
+  async list(userId: string) {
+    const analyses = await this.prisma.vacancyAnalysis.findMany({
       where: { userId },
+      include: {
+        vacancy: {
+          select: {
+            id: true,
+            platform: true,
+            location: true,
+            workModel: true,
+            publishedAt: true,
+            status: true,
+            compatibilityScore: true,
+            recommended: true,
+          },
+        },
+      },
       orderBy: { createdAt: 'desc' },
     })
+
+    return analyses.map((analysis) => ({
+      ...analysis,
+      result: normalizeStoredAnalysisResult(
+        analysis.result,
+        this.minimumCompatibilityScore,
+      ),
+    }))
   }
 
   async create(userId: string, input: CreateAnalysisInput) {
-    const analysis = await this.prisma.vacancyAnalysis.create({
-      data: {
-        role: input.role,
-        company: input.company,
-        jobUrl: input.jobUrl || null,
-        description: input.description,
-        status: 'PROCESSING',
-        userId,
+    const { vacancy, analysis } = await this.prisma.$transaction(async (transaction) => {
+      const vacancy = await transaction.jobVacancy.create({
+        data: {
+          title: input.role,
+          company: input.company,
+          platform: input.platform || null,
+          location: input.location || null,
+          workModel: input.workModel || null,
+          jobUrl: input.jobUrl || null,
+          description: input.description,
+          publishedAt: input.publishedAt ?? null,
+          status: 'ANALYSIS_IN_PROGRESS',
+          userId,
+        },
+      })
+
+      const analysis = await transaction.vacancyAnalysis.create({
+        data: {
+          role: input.role,
+          company: input.company,
+          jobUrl: input.jobUrl || null,
+          description: input.description,
+          status: 'PROCESSING',
+          vacancyId: vacancy.id,
+          userId,
+        },
+      })
+
+      return { vacancy, analysis }
+    })
+
+    await this.auditService.record({
+      userId,
+      actionType: 'VACANCY_REGISTERED',
+      entityType: 'JOB_VACANCY',
+      entityId: vacancy.id,
+      platform: vacancy.platform,
+      status: 'SUCCESS',
+      summary: `Vaga ${input.role} cadastrada para análise.`,
+      metadata: { source: 'MANUAL_ANALYSIS_FORM' },
+    })
+    await this.auditService.record({
+      userId,
+      actionType: 'ANALYSIS_STARTED',
+      entityType: 'VACANCY_ANALYSIS',
+      entityId: analysis.id,
+      platform: vacancy.platform,
+      status: 'IN_PROGRESS',
+      summary: `Análise iniciada para a vaga ${input.role}.`,
+      metadata: {
+        vacancyId: vacancy.id,
+        model: this.geminiService.getModelName(),
+        promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
+        humanApprovalRequired: true,
       },
     })
 
-    return this.process(analysis.id, userId, input)
+    return this.process(analysis.id, vacancy.id, userId, input)
   }
 
   async retry(userId: string, id: string, language: 'pt-BR' | 'en') {
     const analysis = await this.prisma.vacancyAnalysis.findFirst({
       where: { id, userId },
+      include: { vacancy: true },
     })
 
     if (!analysis) return null
 
-    await this.prisma.vacancyAnalysis.update({
-      where: { id },
+    const vacancy = analysis.vacancy ?? await this.prisma.jobVacancy.create({
       data: {
-        status: 'PROCESSING',
-        result: Prisma.DbNull,
-        error: null,
+        title: analysis.role,
+        company: analysis.company,
+        jobUrl: analysis.jobUrl,
+        description: analysis.description,
+        status: 'ANALYSIS_IN_PROGRESS',
+        userId,
       },
     })
 
-    return this.process(id, userId, {
+    await this.prisma.$transaction([
+      this.prisma.vacancyAnalysis.update({
+        where: { id },
+        data: {
+          status: 'PROCESSING',
+          result: Prisma.DbNull,
+          error: null,
+          vacancyId: vacancy.id,
+        },
+      }),
+      this.prisma.jobVacancy.update({
+        where: { id: vacancy.id },
+        data: {
+          status: 'ANALYSIS_IN_PROGRESS',
+          compatibilityScore: null,
+          recommended: null,
+        },
+      }),
+    ])
+
+    await this.auditService.record({
+      userId,
+      actionType: 'ANALYSIS_RETRIED',
+      entityType: 'VACANCY_ANALYSIS',
+      entityId: id,
+      platform: vacancy.platform,
+      status: 'IN_PROGRESS',
+      summary: `Nova tentativa de análise iniciada para a vaga ${analysis.role}.`,
+      metadata: {
+        vacancyId: vacancy.id,
+        model: this.geminiService.getModelName(),
+        promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
+        humanApprovalRequired: true,
+      },
+    })
+
+    return this.process(id, vacancy.id, userId, {
       role: analysis.role,
       company: analysis.company,
+      platform: vacancy.platform,
+      location: vacancy.location,
+      workModel: vacancy.workModel,
       jobUrl: analysis.jobUrl,
+      publishedAt: vacancy.publishedAt,
       description: analysis.description,
       language,
     })
   }
 
   async remove(userId: string, id: string) {
-    const result = await this.prisma.vacancyAnalysis.deleteMany({
+    const analysis = await this.prisma.vacancyAnalysis.findFirst({
       where: { id, userId },
     })
-    return result.count > 0
+    if (!analysis) return false
+
+    await this.prisma.vacancyAnalysis.delete({ where: { id } })
+    await this.auditService.record({
+      userId,
+      actionType: 'ANALYSIS_DELETED',
+      entityType: 'VACANCY_ANALYSIS',
+      entityId: id,
+      status: 'SUCCESS',
+      summary: `Histórico de análise removido para a vaga ${analysis.role}.`,
+      metadata: { vacancyId: analysis.vacancyId },
+    })
+    return true
   }
 
-  private async process(analysisId: string, userId: string, input: CreateAnalysisInput) {
+  private async process(
+    analysisId: string,
+    vacancyId: string,
+    userId: string,
+    input: CreateAnalysisInput,
+  ) {
     try {
       const user = await this.prisma.user.findUnique({
         where: { id: userId },
@@ -80,11 +236,12 @@ export class AnalysisService {
         throw new Error('Usuário não encontrado.')
       }
 
-      const result = await this.provider.analyze({
-        language: input.language,
+      const assessment = await this.geminiService.analyze({
         role: input.role,
         company: input.company,
-        jobUrl: input.jobUrl,
+        platform: input.platform,
+        location: input.location,
+        workModel: input.workModel,
         description: input.description,
         profile: {
           desiredRole: user.desiredRole,
@@ -93,53 +250,131 @@ export class AnalysisService {
           skills: user.skills,
           experienceSummary: user.experienceSummary,
           workPreference: user.workPreference,
-          linkedinUrl: user.linkedinUrl,
-          githubUrl: user.githubUrl,
         },
         resume: user.resume
           ? {
-              originalName: user.resume.originalName,
               mimeType: user.resume.mimeType,
               data: user.resume.data,
             }
           : null,
       })
 
-      return await this.prisma.vacancyAnalysis.update({
-        where: { id: analysisId },
-        data: {
-          status: 'COMPLETED',
-          result: result as Prisma.InputJsonValue,
-          error: null,
-        },
-      })
-    } catch (error) {
-      console.error(
-        `Falha ao analisar a vaga ${analysisId}:`,
-        error instanceof Error ? error.message : 'erro desconhecido',
+      const result = finalizeVacancyAnalysis(
+        assessment,
+        this.minimumCompatibilityScore,
       )
 
-      return this.prisma.vacancyAnalysis.update({
-        where: { id: analysisId },
-        data: {
-          status: 'FAILED',
-          error: this.publicErrorMessage(error),
+      const [completedAnalysis] = await this.prisma.$transaction([
+        this.prisma.vacancyAnalysis.update({
+          where: { id: analysisId },
+          data: {
+            status: 'COMPLETED',
+            result: result as Prisma.InputJsonValue,
+            error: null,
+          },
+        }),
+        this.prisma.jobVacancy.update({
+          where: { id: vacancyId },
+          data: {
+            status: result.recommended ? 'RECOMMENDED' : 'ANALYZED',
+            compatibilityScore: result.compatibilityScore,
+            recommended: result.recommended,
+          },
+        }),
+      ])
+
+      await this.auditService.record({
+        userId,
+        actionType: 'SCORE_CALCULATED',
+        entityType: 'JOB_VACANCY',
+        entityId: vacancyId,
+        platform: input.platform,
+        status: 'SUCCESS',
+        summary: `Compatibilidade calculada em ${result.compatibilityScore}%.`,
+        metadata: {
+          analysisId,
+          compatibilityScore: result.compatibilityScore,
+          compatibilityLevel: result.compatibilityLevel,
+          recommended: result.recommended,
+          scoreBreakdown: result.scoreBreakdown,
+          scoringVersion: result.scoringVersion,
+          model: this.geminiService.getModelName(),
+          promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
+          humanApprovalRequired: true,
         },
       })
-    }
-  }
+      await this.auditService.record({
+        userId,
+        actionType: 'ANALYSIS_COMPLETED',
+        entityType: 'VACANCY_ANALYSIS',
+        entityId: analysisId,
+        platform: input.platform,
+        status: 'SUCCESS',
+        summary: `Análise concluída para a vaga ${input.role}.`,
+        metadata: {
+          vacancyId,
+          scoringVersion: result.scoringVersion,
+          model: this.geminiService.getModelName(),
+          promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
+        },
+      })
+      await this.auditService.record({
+        userId,
+        actionType: 'SUGGESTION_GENERATED',
+        entityType: 'VACANCY_ANALYSIS',
+        entityId: analysisId,
+        platform: input.platform,
+        status: 'SUCCESS',
+        summary: `Sugestões geradas para a vaga ${input.role}; revisão humana obrigatória.`,
+        metadata: {
+          vacancyId,
+          model: this.geminiService.getModelName(),
+          promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
+          humanApprovalRequired: true,
+        },
+      })
 
-  private publicErrorMessage(error: unknown) {
-    if (error instanceof Error) {
-      const status = 'status' in error ? Number(error.status) : undefined
-      if (status === 401) {
-        return 'A chave da OpenAI foi recusada. Revise OPENAI_API_KEY no backend.'
-      }
-      if (status === 429) {
-        return 'O limite da OpenAI foi atingido. Aguarde ou revise os créditos da conta.'
-      }
-    }
+      return completedAnalysis
+    } catch (error) {
+      const geminiError = mapGeminiApiError(error)
+      console.error('Falha controlada na análise de vaga.', {
+        analysisId,
+        code: geminiError.code,
+      })
 
-    return 'Não foi possível concluir a análise agora. Tente novamente mais tarde.'
+      const [failedAnalysis] = await this.prisma.$transaction([
+        this.prisma.vacancyAnalysis.update({
+          where: { id: analysisId },
+          data: {
+            status: 'FAILED',
+            error: geminiError.message,
+          },
+        }),
+        this.prisma.jobVacancy.update({
+          where: { id: vacancyId },
+          data: {
+            status: 'ERROR',
+            compatibilityScore: null,
+            recommended: null,
+          },
+        }),
+      ])
+      await this.auditService.record({
+        userId,
+        actionType: 'ANALYSIS_FAILED',
+        entityType: 'VACANCY_ANALYSIS',
+        entityId: analysisId,
+        platform: input.platform,
+        status: 'FAILED',
+        summary: `A análise da vaga ${input.role} não foi concluída.`,
+        metadata: {
+          vacancyId,
+          errorCode: geminiError.code,
+          model: this.geminiService.getModelName(),
+          promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
+        },
+      })
+      throw new AnalysisProcessingError(geminiError, failedAnalysis)
+    }
   }
 }

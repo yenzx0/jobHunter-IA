@@ -8,16 +8,16 @@ autenticação e persistência em MySQL.
 
 | Item | Situação atual |
 | --- | --- |
-| Produto | Painel pessoal para acompanhar candidaturas |
+| Produto | Painel pessoal para buscar, analisar e acompanhar oportunidades |
 | Frontend | Vue 3, TypeScript e Vite |
 | Backend | Node.js, Express e TypeScript |
 | Banco | MySQL com Prisma ORM |
 | Autenticação | Cadastro, login, bcrypt e JWT |
 | Idiomas | Português e inglês |
 | Aparência | Temas claro e escuro |
-| Testes | API, autenticação, CRUD e isolamento por usuário |
+| Testes | API, autenticação, CRUD, score, Gemini, auditoria e isolamento por usuário |
 | Automação de sites | Planejada, ainda não implementada |
-| Inteligência artificial | Integração com a OpenAI pronta; geração depende dos créditos da conta |
+| Inteligência artificial | Google Gemini com resposta JSON estruturada e validação Zod |
 
 ### Problema
 
@@ -43,7 +43,10 @@ candidaturas sem misturar seus dados com os de outros usuários.
 - perfil profissional com objetivos, localização, habilidades, experiência e links;
 - envio protegido de um currículo PDF de até 5 MB por usuário;
 - análise autenticada de vagas com o perfil profissional e currículo;
-- pontuação estimada, pontos fortes, lacunas e informações ausentes;
+- score determinístico com cinco critérios e pesos `40/25/15/10/10`;
+- classificação textual de baixa, moderada, boa ou alta compatibilidade;
+- painel de vagas analisadas com requisitos correspondentes e ausentes;
+- auditoria de ações de análise, score, sugestões, falhas e exclusões;
 - recomendações, melhorias no currículo e mensagem de candidatura para revisão;
 - senhas protegidas com hash bcrypt;
 - sessão autenticada com JWT;
@@ -54,8 +57,8 @@ candidaturas sem misturar seus dados com os de outros usuários.
 - validação dos dados no frontend e no backend;
 - testes automatizados da API.
 
-A integração com a OpenAI está implementada e só é chamada quando o usuário
-solicita uma análise. A geração depende de créditos disponíveis na conta da API.
+A integração usa exclusivamente o Google Gemini e só é chamada quando o usuário
+solicita uma análise. É necessária uma chave da Gemini API com cota disponível.
 A automação de sites ainda não foi implementada: nenhuma candidatura é enviada
 automaticamente nesta fase.
 
@@ -88,10 +91,15 @@ automaticamente nesta fase.
 24. Ampliação do perfil com informações profissionais.
 25. Implementação do envio, download, substituição e exclusão do currículo.
 26. Criação da aba Análise IA e da fila persistente de vagas.
-27. Configuração segura da chave da OpenAI somente no backend.
-28. Integração com a Responses API e envio direto do currículo PDF em Base64.
-29. Criação de uma resposta estruturada, validada e persistida no MySQL.
-30. Exibição do relatório completo em português ou inglês no frontend.
+27. Configuração segura da chave do Gemini somente no backend.
+28. Integração com o SDK oficial `@google/genai` e envio do currículo PDF em Base64.
+29. Criação de uma resposta JSON estruturada, validada com Zod e persistida no MySQL.
+30. Tratamento controlado de timeout, cota, autenticação, segurança e respostas inválidas.
+31. Criação da entidade própria de vagas e vínculo opcional com análises e candidaturas.
+32. Cálculo do score final no backend com pesos previsíveis e limite configurável.
+33. Compatibilidade de leitura para análises antigas, sem apagar o histórico.
+34. Criação da auditoria sanitizada e isolada por usuário.
+35. Criação dos painéis de vagas e auditoria no Vue.
 
 ## Identidade visual
 
@@ -114,12 +122,12 @@ Frontend Vue 3 — http://localhost:5173
    | HTTP + JSON + token JWT
    v
 Backend Node.js/Express — http://localhost:3333
+   |                         |
+   v                         v
+Prisma ORM            Google Gemini API
    |
    v
-Prisma ORM
-   |
-   v
-  MySQL — banco jobhunter_ai
+MySQL — banco jobhunter_ai
 ```
 
 ### Fluxo de autenticação
@@ -159,7 +167,7 @@ dependências e testes isolados.
 
 ## Modelo de dados
 
-O banco possui quatro entidades principais:
+O banco possui seis entidades principais:
 
 ```text
 User
@@ -188,6 +196,7 @@ Application
 ├── status
 ├── jobUrl
 ├── notes
+├── vacancyId (opcional)
 ├── userId
 ├── createdAt
 └── updatedAt
@@ -207,13 +216,41 @@ VacancyAnalysis
 ├── description
 ├── status
 ├── result
+├── vacancyId (opcional)
+├── userId
+└── createdAt
+
+JobVacancy
+├── title
+├── company
+├── platform
+├── location
+├── workModel
+├── jobUrl
+├── description
+├── status
+├── compatibilityScore
+├── recommended
+├── userId
+└── createdAt
+
+AuditLog
+├── actionType
+├── entityType
+├── entityId
+├── platform
+├── status
+├── summary
+├── metadata sanitizado
 ├── userId
 └── createdAt
 ```
 
 Os relacionamentos utilizam a chave estrangeira `userId`. Cada usuário possui
-no máximo um currículo e pode ter várias candidaturas e análises. A exclusão do
-usuário também remove seus dados relacionados por `ON DELETE CASCADE`.
+no máximo um currículo e pode ter várias candidaturas, vagas, análises e ações
+de auditoria. A exclusão do usuário também remove seus dados relacionados por
+`ON DELETE CASCADE`. A exclusão de uma vaga mantém candidaturas e análises
+antigas, removendo apenas o vínculo opcional.
 
 ## Estrutura das pastas
 
@@ -227,6 +264,10 @@ jobHunter IA/
 ├── backend/
 │   ├── prisma/               # Modelo e migrações do banco
 │   └── src/
+│       ├── ai/               # Serviço Gemini, prompt, tipos, erros e schema
+│       ├── analysis/         # Finalização e compatibilidade do resultado
+│       ├── audit/            # Sanitização dos metadados de auditoria
+│       ├── scoring/          # Regra determinística do score de vagas
 │       ├── config/           # Ambiente e conexão Prisma
 │       ├── controllers/      # Entrada e saída HTTP
 │       ├── middleware/       # Verificação do JWT
@@ -255,6 +296,7 @@ jobHunter IA/
 - TypeScript;
 - Prisma ORM;
 - MySQL;
+- SDK oficial `@google/genai`;
 - Zod;
 - bcryptjs;
 - JSON Web Token;
@@ -301,8 +343,8 @@ Crie o arquivo local de configuração:
 Copy-Item .env.example .env
 ```
 
-No arquivo `backend/.env`, informe a senha verdadeira do MySQL e uma chave JWT
-longa:
+No arquivo `backend/.env`, informe a senha verdadeira do MySQL, uma chave JWT
+longa e uma chave criada no Google AI Studio:
 
 ```env
 DATABASE_HOST="localhost"
@@ -311,13 +353,17 @@ DATABASE_USER="root"
 DATABASE_PASSWORD="SUA_SENHA_REAL"
 DATABASE_NAME="jobhunter_ai"
 JWT_SECRET="UMA_CHAVE_LONGA_E_SECRETA"
-OPENAI_API_KEY="SUA_CHAVE_DA_OPENAI"
-OPENAI_MODEL="gpt-5.6-sol"
+GEMINI_API_KEY="sua-chave-aqui"
+GEMINI_MODEL="gemini-3.5-flash-lite"
+GEMINI_TIMEOUT_MS="120000"
+MAX_APPLICATIONS_PER_DAY="10"
+MIN_COMPATIBILITY_SCORE="60"
+APPLICATION_MODE="review"
 PORT="3333"
 ```
 
 Nunca publique o `.env` nem compartilhe suas senhas. Esse arquivo é ignorado
-pelo Git. `OPENAI_API_KEY` também deve existir somente no backend; ela nunca é
+pelo Git. `GEMINI_API_KEY` deve existir somente no backend; ela nunca é
 enviada ao navegador.
 
 Crie o banco no MySQL:
@@ -408,6 +454,9 @@ renovação de sessão.
 | Visão geral | `/` | Resumo do funil e candidaturas recentes |
 | Candidaturas | `/candidaturas` | Lista completa com busca, filtros, edição e exclusão |
 | Vagas salvas | `/vagas-salvas` | Oportunidades marcadas com o status `Salva` |
+| Painel de vagas | `/vagas` | Vagas analisadas, score, recomendação e requisitos |
+| Análise IA | `/analise-ia` | Compara perfil, currículo e vaga usando o Gemini |
+| Auditoria | `/auditoria` | Linha do tempo segura das ações do sistema |
 | Meu perfil | `/perfil` | Edição de nome/data de nascimento, idade calculada e encerramento da sessão |
 
 Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona para
@@ -457,13 +506,28 @@ Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona pa
 | `POST` | `/api/analyses/:id/retry` | Sim | Processa novamente uma análise pendente ou com falha |
 | `DELETE` | `/api/analyses/:id` | Sim | Remove uma análise |
 
+### Painel de vagas
+
+| Método | Rota | Autenticação | Finalidade |
+| --- | --- | --- | --- |
+| `GET` | `/api/vacancies` | Sim | Lista vagas do usuário e a análise mais recente |
+| `DELETE` | `/api/vacancies/:id` | Sim | Remove uma vaga, preservando históricos relacionados |
+
+### Auditoria
+
+| Método | Rota | Autenticação | Finalidade |
+| --- | --- | --- | --- |
+| `GET` | `/api/audit` | Sim | Lista eventos do usuário com filtros seguros |
+
 O corpo do `POST /api/analyses` contém cargo, empresa, link opcional, descrição
 da vaga e idioma. Durante o processamento, o registro usa o status
 `PROCESSING`. Ao terminar, ele recebe `COMPLETED` e um resultado JSON com:
 
-- compatibilidade estimada de `0` a `100`;
-- resumo, pontos fortes, lacunas e informações ausentes;
-- recomendações para a candidatura;
+- compatibilidade calculada de `0` a `100`;
+- recomendação booleana e classificação textual;
+- cinco notas parciais: habilidades técnicas, experiência, formação/cursos,
+  localização/modalidade e requisitos adicionais;
+- resumo, habilidades correspondentes, requisitos ausentes, pontos fortes e riscos;
 - sugestões de melhoria no currículo;
 - uma mensagem de candidatura que o usuário deve revisar;
 - uma observação sobre os limites da estimativa.
@@ -481,17 +545,34 @@ Usuário cola a descrição e solicita a análise
 Backend consulta perfil + currículo no MySQL
                |
                v
-Responses API recebe vaga + dados profissionais + PDF
+Gemini recebe vaga + dados profissionais necessários + PDF
                |
                v
-JSON estruturado é validado com Zod
+Resposta qualitativa e notas parciais são validadas com Zod
                |
                v
-Resultado fica salvo e aparece no histórico do usuário
+Backend aplica os pesos 40/25/15/10/10 e o limite configurado
+               |
+               v
+Resultado e eventos sanitizados ficam salvos no histórico do usuário
 ```
 
-O PDF é enviado diretamente na requisição em Base64 com `store: false`. O
-JobHunter AI não cria um arquivo permanente na Files API para esse fluxo.
+O PDF é enviado diretamente na requisição ao Gemini como dado inline em Base64.
+O JobHunter AI não cria um arquivo permanente externo nesse fluxo. O prompt não
+inclui nome, e-mail, data de nascimento ou links pessoais. A resposta bruta não é
+salva: somente o objeto validado entra no histórico da análise.
+
+### Como testar a análise
+
+1. Configure `GEMINI_API_KEY` em `backend/.env`.
+2. Inicie backend e frontend nos dois terminais descritos acima.
+3. Cadastre ou autentique um usuário.
+4. Em **Meu perfil**, preencha as informações profissionais e envie um PDF.
+5. Abra **Análise IA**, informe cargo, empresa e uma descrição com pelo menos
+   80 caracteres.
+6. Clique em **Analisar com IA**.
+7. Confira a pontuação, os pontos fortes, as lacunas, as sugestões e a mensagem
+   de candidatura. Revise sempre o conteúdo antes de utilizá-lo.
 
 Nas rotas protegidas, o frontend envia:
 
@@ -695,8 +776,15 @@ Resposta esperada: `204 No Content`.
 - respostas de usuário nunca incluem `passwordHash`;
 - CORS permite apenas os endereços locais usados pelo frontend;
 - o arquivo `.env` é ignorado pelo Git;
-- a chave da OpenAI existe somente no backend e nunca entra no bundle Vue;
-- respostas da OpenAI usam `store: false`;
+- a chave do Gemini existe somente no backend e nunca entra no bundle Vue;
+- a API do Gemini é chamada exclusivamente por `GeminiService` no backend;
+- chave, prompt completo, currículo e resposta bruta não são registrados nos logs;
+- somente o resultado estruturado e validado é persistido;
+- o score final é recalculado no backend e não aceito como uma nota arbitrária da IA;
+- metadados de auditoria removem chaves, tokens, cookies, prompts, currículos,
+  documentos, descrições completas e respostas brutas;
+- erros inesperados retornam JSON genérico, sem stack trace no frontend;
+- todas as consultas de vagas e auditoria incluem o `userId` autenticado;
 - a análise não usa idade ou data de nascimento para calcular compatibilidade;
 - a IA é chamada somente após uma ação explícita do usuário;
 - a mensagem produzida pela IA é apresentada para revisão, sem envio automático;
@@ -795,21 +883,73 @@ Authorization → Bearer Token
 
 O token expira depois de uma hora.
 
-### A análise retorna `429` ou informa limite da OpenAI
+### A chave do Gemini não está configurada
 
-Um erro `429` com o código `insufficient_quota` significa que a chave foi
-reconhecida, mas a organização está sem créditos ou atingiu seu limite de
-gastos. Revise o uso, os créditos e os limites na conta da OpenAI. Reiniciar o
-backend não resolve falta de cota.
+Confirme que `GEMINI_API_KEY` existe em `backend/.env`, sem usar o prefixo
+`VITE_`. Depois de alterar o arquivo, reinicie o backend.
+
+### A chave do Gemini é inválida
+
+O código `GEMINI_AUTHENTICATION_ERROR` indica que a API recusou as credenciais.
+Gere ou revise a chave no Google AI Studio e reinicie somente o backend. Não
+publique a chave em prints, commits ou mensagens.
+
+### O modelo Gemini não foi encontrado
+
+Confira `GEMINI_MODEL`. O valor padrão do projeto é `gemini-3.5-flash-lite`. O
+código retornado é `GEMINI_MODEL_NOT_FOUND`. O modelo `gemini-2.5-flash` pode
+responder que não está mais disponível para usuários novos; nesse caso, atualize
+o valor no `.env` e reinicie o backend.
+
+### Limite de requisições ou cota esgotada
+
+`GEMINI_RATE_LIMIT` indica muitas requisições em pouco tempo.
+`GEMINI_QUOTA_EXCEEDED` indica falta de cota disponível. Aguarde o limite ser
+renovado ou revise a cota da chave no Google AI Studio. Reiniciar o backend não
+restaura a cota.
+
+### A análise excedeu o tempo
+
+O código `GEMINI_TIMEOUT` usa o limite definido em `GEMINI_TIMEOUT_MS`, cujo
+padrão é `120000` milissegundos. Verifique a conexão e a disponibilidade da API
+antes de aumentar esse valor.
+
+### O Gemini retornou uma resposta inválida ou vazia
+
+Os códigos `GEMINI_INVALID_RESPONSE` e `GEMINI_EMPTY_RESPONSE` significam que a
+resposta não pôde ser validada pelo schema obrigatório. A análise fica marcada
+como falha e pode ser tentada novamente.
+
+### A resposta foi bloqueada por segurança
+
+`GEMINI_SAFETY_BLOCKED` indica que os filtros de segurança interromperam a
+resposta. Revise o conteúdo do currículo e da descrição da vaga sem tentar
+contornar esses filtros.
+
+### A API do Gemini está indisponível
+
+`GEMINI_UNAVAILABLE` representa uma falha temporária do serviço externo. Aguarde
+e use o botão **Tentar novamente**. Nenhuma candidatura é enviada
+automaticamente.
 
 ## Testes e validações realizadas
 
-O backend possui quatro cenários automatizados:
+O backend possui 32 cenários automatizados:
 
 1. a rota `/api/health` responde corretamente;
 2. uma candidatura pode ser criada, listada, editada e excluída;
 3. as rotas de candidaturas exigem login e isolam dados por usuário;
 4. cadastro com data de nascimento, login, senha incorreta, consulta e edição do perfil funcionam.
+5. configuração do Gemini, escolha de modelo e modelo padrão;
+6. análise estruturada válida;
+7. respostas vazias, JSON inválido e schema incompatível;
+8. timeout e cancelamento;
+9. autenticação inválida, rate limit, quota e modelo ausente;
+10. indisponibilidade e bloqueio por segurança.
+11. transformação do erro controlado para o contrato seguro do frontend.
+12. pesos, limites, classificação e requisito obrigatório do score;
+13. conversão segura de análises antigas;
+14. sanitização e isolamento por usuário da auditoria.
 
 Executar:
 
@@ -821,8 +961,8 @@ npm.cmd test
 Resultado verificado:
 
 ```text
-tests 4
-pass 4
+tests 32
+pass 32
 fail 0
 ```
 
@@ -838,9 +978,10 @@ Também foram aprovados:
 - perfil profissional salvo no MySQL;
 - envio e download autenticado de currículo PDF;
 - criação e listagem de vagas na fila de análise;
-- resposta estruturada da análise salva no MySQL com provedor simulado nos testes;
-- autenticação da chave da OpenAI e disponibilidade do modelo `gpt-5.6-sol`;
-- tratamento da resposta `429 insufficient_quota` quando não há créditos;
+- resposta estruturada da análise salva no MySQL com Gemini simulado nos testes;
+- configuração segura, seleção do modelo e timeout configurável;
+- transformação dos erros do Gemini em mensagens seguras para o frontend;
+- nenhum teste automatizado faz chamada real ao Gemini;
 - limpeza automática dos registros usados na verificação.
 
 ## Estado atual
@@ -864,8 +1005,12 @@ Também foram aprovados:
 - [x] perfil profissional;
 - [x] currículo PDF protegido por usuário;
 - [x] aba Análise IA e fila persistente de vagas;
-- [x] processamento das vagas e currículos pela OpenAI;
-- [x] relatório estruturado em português e inglês;
+- [x] processamento das vagas e currículos pelo Google Gemini;
+- [x] relatório estruturado em português do Brasil;
+- [x] painel próprio de vagas com score determinístico;
+- [x] auditoria base sanitizada e isolada por usuário;
+- [x] revisão humana obrigatória indicada nas ações de IA;
+- [ ] base de conhecimento pessoal com RAG;
 - [ ] recuperação de senha;
 - [ ] histórico das mudanças de etapa;
 - [ ] automações responsáveis com Playwright;
@@ -873,11 +1018,11 @@ Também foram aprovados:
 
 ## Próximas etapas
 
-1. adicionar um botão para transformar uma análise aprovada em candidatura;
-2. criar controle de consumo, limites por usuário e histórico de custos da IA;
-3. adicionar recuperação de senha e sessões mais completas;
-4. criar histórico e métricas reais do funil;
-5. planejar automações com Playwright com confirmação antes de cada envio;
+1. aguardar a aprovação da Fase 1;
+2. implementar a base de conhecimento pessoal com documentos e busca semântica;
+3. criar revisão e correção das informações extraídas;
+4. somente depois preparar um adaptador genérico de automação local;
+5. manter revisão humana obrigatória antes de qualquer envio futuro;
 6. preparar a publicação com banco, arquivos e segredos de produção.
 
 ## Princípios
@@ -913,8 +1058,9 @@ Mostre:
 Explique:
 
 > “O frontend foi construído em Vue 3. Ele conversa com uma API Node.js e
-> Express. A API usa Prisma para salvar os dados no MySQL e a Responses API para
-> comparar a vaga com o perfil e o currículo, devolvendo um JSON validado.”
+> Express. A API usa Prisma para salvar os dados no MySQL e o SDK oficial do
+> Gemini para comparar a vaga com o perfil e o currículo, devolvendo um JSON
+> estruturado e validado novamente com Zod.”
 
 ### 4. Segurança
 
@@ -936,6 +1082,6 @@ Explique:
 
 ### 6. Encerramento
 
-> “A base completa já funciona: frontend, backend, autenticação e banco. As
-> próximas etapas são o perfil profissional, métricas reais, integração
-> transparente com IA e, futuramente, automações autorizadas com Playwright.”
+> “A base completa já funciona: frontend, backend, autenticação, banco, perfil,
+> currículo e análise transparente com Gemini. As próximas etapas são métricas
+> reais e, futuramente, automações autorizadas com Playwright.”

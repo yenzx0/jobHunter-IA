@@ -1,39 +1,67 @@
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
 import { createApp } from '../app.js'
+import { GeminiService } from '../ai/gemini-service.js'
 import { env } from '../config/env.js'
 import { prisma } from '../config/prisma.js'
 import { PrismaApplicationRepository } from '../repositories/prisma-application.repository.js'
 import { PrismaAuthRepository } from '../repositories/prisma-auth.repository.js'
 import { AnalysisService } from '../services/analysis.service.js'
-import type { AnalysisProvider } from '../services/analysis-provider.js'
+import { AuditService } from '../services/audit.service.js'
 import { AuthService } from '../services/auth.service.js'
 import { ResumeService } from '../services/resume.service.js'
+import { VacancyService } from '../services/vacancy.service.js'
 
 const email = `check-${Date.now()}@jobhunter.local`
 const authService = new AuthService(new PrismaAuthRepository(prisma), env.JWT_SECRET)
-const testAnalysisProvider: AnalysisProvider = {
-  async analyze() {
-    return {
-      matchScore: 82,
-      verdict: 'HIGH',
-      summary: 'Perfil compatível com os principais requisitos da vaga.',
-      strengths: ['Vue 3 e TypeScript'],
-      gaps: ['Experiência profissional não informada'],
-      missingInformation: ['Tempo de experiência'],
-      recommendations: ['Adicionar exemplos de projetos'],
-      resumeSuggestions: ['Destacar resultados dos projetos'],
-      applicationMessage: 'Olá! Tenho interesse na oportunidade e experiência com Vue 3.',
-      confidenceNote: 'Estimativa criada a partir das informações fornecidas.',
-    }
+const testGeminiService = new GeminiService(
+  {
+    apiKey: 'test-key',
+    model: 'gemini-test',
+    timeoutMs: 1000,
   },
-}
+  {
+    async generateContent() {
+      return {
+        text: JSON.stringify({
+          summary: 'Perfil compatível com os principais requisitos da vaga.',
+          matchedSkills: ['Vue 3 e TypeScript'],
+          missingRequirements: ['Experiência profissional não informada'],
+          strengths: ['Vue 3 e TypeScript'],
+          risks: ['Tempo de experiência não informado'],
+          resumeSuggestions: ['Destacar resultados dos projetos'],
+          applicationMessage: 'Olá! Tenho interesse na oportunidade e experiência com Vue 3.',
+          scoreBreakdown: {
+            technicalSkills: 90,
+            experience: 60,
+            education: 70,
+            locationAndWorkModel: 100,
+            additionalRequirements: 80,
+          },
+          hasMissingMandatoryRequirement: false,
+        }),
+      }
+    },
+  },
+)
+const auditService = new AuditService(prisma)
 const app = createApp({
   authService,
   jwtSecret: env.JWT_SECRET,
   applicationRepository: new PrismaApplicationRepository(prisma),
-  analysisService: new AnalysisService(prisma, testAnalysisProvider),
+  analysisService: new AnalysisService(
+    prisma,
+    testGeminiService,
+    auditService,
+    env.MIN_COMPATIBILITY_SCORE,
+  ),
   resumeService: new ResumeService(prisma),
+  auditService,
+  vacancyService: new VacancyService(
+    prisma,
+    env.MIN_COMPATIBILITY_SCORE,
+    auditService,
+  ),
 })
 const server = app.listen(0)
 
@@ -131,7 +159,7 @@ try {
   const analysisBody = await analysisResponse.json()
   assert.equal(analysisResponse.status, 201)
   assert.equal(analysisBody.data.status, 'COMPLETED')
-  assert.equal(analysisBody.data.result.matchScore, 82)
+  assert.equal(analysisBody.data.result.compatibilityScore, 80)
 
   const retryResponse = await fetch(`${baseUrl}/analyses/${analysisBody.data.id}/retry`, {
     method: 'POST',

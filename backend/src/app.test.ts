@@ -156,9 +156,9 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
   const address = server.address() as AddressInfo
   const baseUrl = `http://127.0.0.1:${address.port}/api/auth`
   const credentials = {
-    name: 'Murilo Enzo',
+    name: 'Pessoa de Teste',
     birthDate: '12/11/1997',
-    email: 'murilo@example.com',
+    email: 'pessoa@example.com',
     password: 'Senha@123',
   }
 
@@ -230,7 +230,7 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
       authorization: `Bearer ${loginBody.data.token}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ name: 'Murilo Silva', birthDate: '31/02/2010' }),
+    body: JSON.stringify({ name: 'Pessoa Atualizada', birthDate: '31/02/2010' }),
   })
   assert.equal(invalidProfileResponse.status, 400)
 
@@ -240,12 +240,12 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
       authorization: `Bearer ${loginBody.data.token}`,
       'content-type': 'application/json',
     },
-    body: JSON.stringify({ name: 'Murilo Silva', birthDate: '20/05/1996' }),
+    body: JSON.stringify({ name: 'Pessoa Atualizada', birthDate: '20/05/1996' }),
   })
   const updateProfileBody = await updateProfileResponse.json()
 
   assert.equal(updateProfileResponse.status, 200)
-  assert.equal(updateProfileBody.data.name, 'Murilo Silva')
+  assert.equal(updateProfileBody.data.name, 'Pessoa Atualizada')
   assert.match(updateProfileBody.data.birthDate, /^1996-05-20/)
 
   const updatedMeResponse = await fetch(`${baseUrl}/me`, {
@@ -253,6 +253,6 @@ test('autenticação permite cadastro, login e acesso protegido', async (context
   })
   const updatedMeBody = await updatedMeResponse.json()
 
-  assert.equal(updatedMeBody.data.name, 'Murilo Silva')
+  assert.equal(updatedMeBody.data.name, 'Pessoa Atualizada')
   assert.match(updatedMeBody.data.birthDate, /^1996-05-20/)
 })

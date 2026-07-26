@@ -1,5 +1,9 @@
 import 'dotenv/config'
 import { z } from 'zod'
+import {
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_TIMEOUT_MS,
+} from '../ai/ai-types.js'
 
 const envSchema = z.object({
   DATABASE_HOST: z.string().default('localhost'),
@@ -8,8 +12,17 @@ const envSchema = z.object({
   DATABASE_PASSWORD: z.string(),
   DATABASE_NAME: z.string().min(1),
   JWT_SECRET: z.string().min(32),
-  OPENAI_API_KEY: z.string().min(1),
-  OPENAI_MODEL: z.string().min(1).default('gpt-5.6-sol'),
+  GEMINI_API_KEY: z.string().min(1),
+  GEMINI_MODEL: z.string().min(1).default(DEFAULT_GEMINI_MODEL),
+  GEMINI_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(600_000)
+    .default(DEFAULT_GEMINI_TIMEOUT_MS),
+  MAX_APPLICATIONS_PER_DAY: z.coerce.number().int().positive().default(10),
+  MIN_COMPATIBILITY_SCORE: z.coerce.number().int().min(0).max(100).default(60),
+  APPLICATION_MODE: z.literal('review').default('review'),
   PORT: z.coerce.number().int().positive().default(3333),
 })
 

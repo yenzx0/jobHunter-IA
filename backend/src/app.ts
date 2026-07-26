@@ -1,14 +1,18 @@
 import cors from 'cors'
-import express from 'express'
+import express, { type NextFunction, type Request, type Response } from 'express'
 import { createApplicationsRouter } from './applications.js'
 import { createAnalysisRouter } from './routes/analysis.routes.js'
+import { createAuditRouter } from './routes/audit.routes.js'
 import { InMemoryApplicationRepository } from './repositories/in-memory-application.repository.js'
 import { createAuthRouter } from './routes/auth.routes.js'
 import { createResumeRouter } from './routes/resume.routes.js'
+import { createVacancyRouter } from './routes/vacancy.routes.js'
 import type { ApplicationRepository } from './repositories/application.repository.js'
 import type { AnalysisService } from './services/analysis.service.js'
 import type { AuthService } from './services/auth.service.js'
 import type { ResumeService } from './services/resume.service.js'
+import type { AuditService } from './services/audit.service.js'
+import type { VacancyService } from './services/vacancy.service.js'
 
 type AppOptions = {
   authService?: AuthService
@@ -16,6 +20,8 @@ type AppOptions = {
   applicationRepository?: ApplicationRepository
   analysisService?: AnalysisService
   resumeService?: ResumeService
+  auditService?: AuditService
+  vacancyService?: VacancyService
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -55,10 +61,32 @@ export function createApp(options: AppOptions = {}) {
   if (options.resumeService && options.jwtSecret) {
     app.use('/api/resume', createResumeRouter(options.resumeService, options.jwtSecret))
   }
+  if (options.vacancyService && options.jwtSecret) {
+    app.use('/api/vacancies', createVacancyRouter(options.vacancyService, options.jwtSecret))
+  }
+  if (options.auditService && options.jwtSecret) {
+    app.use('/api/audit', createAuditRouter(options.auditService, options.jwtSecret))
+  }
 
   app.use((_request, response) => {
     response.status(404).json({
       error: 'Rota não encontrada.',
+    })
+  })
+
+  app.use((
+    _error: unknown,
+    request: Request,
+    response: Response,
+    _next: NextFunction,
+  ) => {
+    console.error('Falha interna controlada na API.', {
+      method: request.method,
+      path: request.path,
+    })
+    response.status(500).json({
+      error: 'Erro interno do servidor.',
+      code: 'INTERNAL_ERROR',
     })
   })
 

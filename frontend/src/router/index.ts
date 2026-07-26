@@ -36,6 +36,18 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/vagas',
+      name: 'vacancies',
+      component: HomeView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/auditoria',
+      name: 'audit',
+      component: HomeView,
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/entrar',
       name: 'auth',
       component: () => import('../views/AuthView.vue'),
