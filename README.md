@@ -225,6 +225,20 @@ http://localhost:3333/api/health
 Frontend e backend devem ficar abertos em terminais separados durante o
 desenvolvimento.
 
+### Rotas atuais da API
+
+| Método | Rota | Finalidade |
+| --- | --- | --- |
+| `GET` | `/api/health` | Confirma que o backend está funcionando |
+| `GET` | `/api/applications` | Lista as candidaturas da API |
+| `POST` | `/api/applications` | Cadastra uma candidatura |
+| `PATCH` | `/api/applications/:id` | Atualiza campos de uma candidatura |
+| `DELETE` | `/api/applications/:id` | Exclui uma candidatura |
+
+Por enquanto, a API armazena os dados apenas na memória do processo. Todos os
+registros são apagados quando o backend é reiniciado. Essa limitação é
+intencional até a escolha e configuração do banco de dados.
+
 ## Estado atual
 
 - [x] Ambiente verificado;
@@ -242,7 +256,8 @@ desenvolvimento.
 - [x] edição e exclusão de candidaturas locais com confirmação;
 - [x] base do backend Node.js com Express;
 - [x] rota de diagnóstico e teste automatizado da API;
-- [ ] API de candidaturas;
+- [x] API temporária de candidaturas com validação;
+- [ ] integração entre frontend e API;
 - [ ] banco de dados;
 - [ ] autenticação;
 - [ ] integração com IA;

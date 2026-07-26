@@ -1,5 +1,6 @@
 import cors from 'cors'
 import express from 'express'
+import { createApplicationsRouter } from './applications.js'
 
 export function createApp() {
   const app = express()
@@ -19,6 +20,8 @@ export function createApp() {
       timestamp: new Date().toISOString(),
     })
   })
+
+  app.use('/api/applications', createApplicationsRouter())
 
   app.use((_request, response) => {
     response.status(404).json({
