@@ -343,8 +343,9 @@ Não abra `frontend/index.html` diretamente e não use o Live Server na porta
 2. Selecione **Criar conta**.
 3. Informe nome, e-mail e uma senha.
 4. A senha precisa ter no mínimo 8 caracteres, uma letra maiúscula e um símbolo.
-5. Depois do cadastro, o sistema entra automaticamente no painel.
-6. Clique em **Nova candidatura** para salvar o primeiro registro no MySQL.
+5. Depois do cadastro, o sistema volta para a aba **Entrar** e solicita o login.
+6. Informe a senha novamente e clique em **Entrar no painel**.
+7. Clique em **Nova candidatura** para salvar o primeiro registro no MySQL.
 
 O token da sessão fica somente neste navegador durante esta fase do
 desenvolvimento. No futuro, a autenticação poderá evoluir para cookies seguros e

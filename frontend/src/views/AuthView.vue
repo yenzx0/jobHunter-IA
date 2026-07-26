@@ -11,6 +11,7 @@ const mode = ref<AuthMode>('login')
 const locale = ref<Locale>((localStorage.getItem('jobhunter-locale') as Locale) || 'pt-BR')
 const loading = ref(false)
 const errorMessage = ref('')
+const successMessage = ref('')
 const form = reactive({
   name: '',
   email: '',
@@ -26,6 +27,7 @@ function tr(portuguese: string, english: string) {
 function switchMode(nextMode: AuthMode) {
   mode.value = nextMode
   errorMessage.value = ''
+  successMessage.value = ''
 }
 
 function toggleLocale() {
@@ -36,19 +38,34 @@ function toggleLocale() {
 
 async function submit() {
   errorMessage.value = ''
+  successMessage.value = ''
   loading.value = true
+  const submittingRegistration = isRegistering.value
 
   try {
-    if (isRegistering.value) {
+    if (submittingRegistration) {
       await registerUser(form)
+      mode.value = 'login'
+      form.password = ''
+      successMessage.value = tr(
+        'Conta criada com sucesso! Agora informe sua senha para entrar.',
+        'Account created successfully! Now enter your password to sign in.',
+      )
+      return
     }
+
     await loginUser({ email: form.email, password: form.password })
     await router.replace('/')
   } catch (error) {
     errorMessage.value =
       error instanceof ApiError
         ? error.message
-        : tr('Não foi possível entrar. Tente novamente.', 'Could not sign in. Please try again.')
+        : submittingRegistration
+          ? tr(
+              'Não foi possível criar a conta. Tente novamente.',
+              'Could not create the account. Please try again.',
+            )
+          : tr('Não foi possível entrar. Tente novamente.', 'Could not sign in. Please try again.')
   } finally {
     loading.value = false
   }
@@ -166,6 +183,11 @@ document.documentElement.lang = locale.value
               :placeholder="tr('8 caracteres, maiúscula e símbolo', '8 characters, uppercase and symbol')"
             />
           </label>
+
+          <p v-if="successMessage" class="auth-success" role="status">
+            <span aria-hidden="true">✓</span>
+            {{ successMessage }}
+          </p>
 
           <p v-if="errorMessage" class="auth-error" role="alert">{{ errorMessage }}</p>
 
