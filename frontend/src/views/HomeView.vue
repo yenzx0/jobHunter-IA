@@ -1,57 +1,29 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import ApplicationForm from '@/components/ApplicationForm.vue'
+import {
+  ApiError,
+  clearAuthToken,
+  createApplication,
+  getCurrentUser,
+  listApplications,
+  removeApplication,
+  updateApplication,
+  type ApiApplication,
+  type AuthUser,
+} from '@/services/api'
 import type { Application, ApplicationDraft, ApplicationStatus } from '@/types/application'
 
 type Locale = 'pt-BR' | 'en'
 type Theme = 'light' | 'dark'
 
-const demoApplications: Application[] = [
-  {
-    id: 'nuvem-labs-frontend',
-    company: 'Nuvem Labs',
-    role: 'Desenvolvedor Frontend Júnior',
-    location: 'São Paulo, SP',
-    mode: 'Remoto',
-    status: 'Entrevista',
-    updated: 'Hoje, 10:30',
-    initials: 'NL',
-  },
-  {
-    id: 'aurora-tech-vue',
-    company: 'Aurora Tech',
-    role: 'Pessoa Desenvolvedora Vue',
-    location: 'Curitiba, PR',
-    mode: 'Híbrido',
-    status: 'Candidatado',
-    updated: 'Ontem, 16:45',
-    initials: 'AT',
-  },
-  {
-    id: 'ritmo-digital-sistemas',
-    company: 'Ritmo Digital',
-    role: 'Analista de Sistemas',
-    location: 'Belo Horizonte, MG',
-    mode: 'Remoto',
-    status: 'Salva',
-    updated: '24 jul, 09:12',
-    initials: 'RD',
-  },
-]
-
-const storageKey = 'jobhunter-local-applications'
-
-function loadLocalApplications(): Application[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || '[]')
-    return Array.isArray(saved) ? saved : []
-  } catch {
-    return []
-  }
-}
-
-const localApplications = ref<Application[]>(loadLocalApplications())
-const applications = computed(() => [...localApplications.value, ...demoApplications])
+const router = useRouter()
+const applications = ref<Application[]>([])
+const currentUser = ref<AuthUser | null>(null)
+const isLoadingApplications = ref(true)
+const isSavingApplication = ref(false)
+const loadError = ref('')
 const query = ref('')
 const activeFilter = ref<'Todas' | ApplicationStatus>('Todas')
 const showNotice = ref(false)
@@ -66,6 +38,19 @@ const locale = ref<Locale>((localStorage.getItem('jobhunter-locale') as Locale) 
 const theme = ref<Theme>((localStorage.getItem('jobhunter-theme') as Theme) || 'light')
 const isThemeChanging = ref(false)
 let themeAnimationTimer: number | undefined
+
+const userName = computed(() => currentUser.value?.name || 'Murilo')
+const firstName = computed(() => userName.value.split(/\s+/)[0] || userName.value)
+const userInitials = computed(() => createInitials(userName.value) || 'JH')
+const appliedCount = computed(
+  () => applications.value.filter((application) => application.status === 'Candidatado').length,
+)
+const interviewCount = computed(
+  () => applications.value.filter((application) => application.status === 'Entrevista').length,
+)
+const savedCount = computed(
+  () => applications.value.filter((application) => application.status === 'Salva').length,
+)
 
 function tr(portuguese: string, english: string) {
   return locale.value === 'pt-BR' ? portuguese : english
@@ -104,6 +89,41 @@ function translateUpdated(updated: string) {
     .replace('jul', 'Jul')
 }
 
+function formatUpdated(updatedAt: string) {
+  const date = new Date(updatedAt)
+  const today = new Date()
+  const isToday = date.toDateString() === today.toDateString()
+
+  if (isToday) {
+    return `Hoje, ${new Intl.DateTimeFormat('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date)}`
+  }
+
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
+function normalizeApplication(application: ApiApplication): Application {
+  return {
+    id: application.id,
+    company: application.company,
+    role: application.role,
+    location: application.location,
+    mode: application.mode,
+    status: application.status,
+    jobUrl: application.jobUrl || '',
+    notes: application.notes || '',
+    initials: createInitials(application.company),
+    updated: formatUpdated(application.updatedAt),
+  }
+}
+
 const filteredApplications = computed(() => {
   const normalizedQuery = query.value.trim().toLocaleLowerCase(locale.value)
 
@@ -133,45 +153,40 @@ function createInitials(company: string) {
     .join('')
 }
 
-function saveApplication(draft: ApplicationDraft) {
-  if (editingApplication.value) {
-    const editedId = editingApplication.value.id
-    localApplications.value = localApplications.value.map((application) =>
-      application.id === editedId
-        ? {
-            ...application,
-            ...draft,
-            initials: createInitials(draft.company),
-            updated: 'Agora',
-          }
-        : application,
-    )
+async function saveApplication(draft: ApplicationDraft) {
+  if (isSavingApplication.value) return
+  isSavingApplication.value = true
+
+  try {
+    if (editingApplication.value) {
+      const saved = await updateApplication(editingApplication.value.id, draft)
+      const normalized = normalizeApplication(saved)
+      applications.value = applications.value.map((application) =>
+        application.id === normalized.id ? normalized : application,
+      )
+      showToast(
+        tr('Candidatura atualizada!', 'Application updated!'),
+        tr('As alterações foram salvas no banco.', 'Your changes were saved to the database.'),
+      )
+    } else {
+      const saved = await createApplication(draft)
+      applications.value.unshift(normalizeApplication(saved))
+      showToast(
+        tr('Candidatura salva!', 'Application saved!'),
+        tr('Ela já está protegida no seu banco.', 'It is now stored in your database.'),
+      )
+    }
+
+    showApplicationForm.value = false
+    editingApplication.value = null
+  } catch (error) {
     showToast(
-      tr('Candidatura atualizada!', 'Application updated!'),
-      tr('As alterações já aparecem na sua lista.', 'Your changes are now visible in the list.'),
+      tr('Não foi possível salvar.', 'Could not save.'),
+      apiErrorMessage(error),
     )
-  } else {
-  const newApplication: Application = {
-    ...draft,
-    id: crypto.randomUUID(),
-    initials: createInitials(draft.company),
-    updated: 'Agora',
+  } finally {
+    isSavingApplication.value = false
   }
-
-  localApplications.value.unshift(newApplication)
-    showToast(
-      tr('Candidatura salva!', 'Application saved!'),
-      tr('Ela já aparece no topo da sua lista.', 'It is now at the top of your list.'),
-    )
-  }
-
-  persistLocalApplications()
-  showApplicationForm.value = false
-  editingApplication.value = null
-}
-
-function persistLocalApplications() {
-  localStorage.setItem(storageKey, JSON.stringify(localApplications.value))
 }
 
 function showToast(title: string, message: string) {
@@ -188,15 +203,7 @@ function openNewApplication() {
   showApplicationForm.value = true
 }
 
-function isLocalApplication(applicationId: string) {
-  return localApplications.value.some((application) => application.id === applicationId)
-}
-
 function toggleApplicationActions(application: Application) {
-  if (!isLocalApplication(application.id)) {
-    openDemoNotice()
-    return
-  }
   activeActionsId.value = activeActionsId.value === application.id ? null : application.id
 }
 
@@ -211,18 +218,55 @@ function requestDeleteApplication(application: Application) {
   activeActionsId.value = null
 }
 
-function deleteApplication() {
+async function deleteApplication() {
   if (!pendingDelete.value) return
 
-  localApplications.value = localApplications.value.filter(
-    (application) => application.id !== pendingDelete.value?.id,
-  )
-  persistLocalApplications()
-  pendingDelete.value = null
-  showToast(
-    tr('Candidatura excluída.', 'Application deleted.'),
-    tr('Ela foi removida deste navegador.', 'It was removed from this browser.'),
-  )
+  const application = pendingDelete.value
+  try {
+    await removeApplication(application.id)
+    applications.value = applications.value.filter((item) => item.id !== application.id)
+    pendingDelete.value = null
+    showToast(
+      tr('Candidatura excluída.', 'Application deleted.'),
+      tr('Ela foi removida do seu banco.', 'It was removed from your database.'),
+    )
+  } catch (error) {
+    pendingDelete.value = null
+    showToast(tr('Não foi possível excluir.', 'Could not delete.'), apiErrorMessage(error))
+  }
+}
+
+function apiErrorMessage(error: unknown) {
+  return error instanceof ApiError
+    ? error.message
+    : tr('Tente novamente em alguns instantes.', 'Please try again in a moment.')
+}
+
+async function loadDashboard() {
+  isLoadingApplications.value = true
+  loadError.value = ''
+
+  try {
+    const [user, savedApplications] = await Promise.all([
+      getCurrentUser(),
+      listApplications(),
+    ])
+    currentUser.value = user
+    applications.value = savedApplications.map(normalizeApplication)
+  } catch (error) {
+    loadError.value = apiErrorMessage(error)
+  } finally {
+    isLoadingApplications.value = false
+  }
+}
+
+async function logout() {
+  clearAuthToken()
+  await router.replace('/entrar')
+}
+
+function handleUnauthorized() {
+  router.replace('/entrar')
 }
 
 function toggleTheme() {
@@ -246,6 +290,11 @@ function toggleLocale() {
 }
 
 document.documentElement.lang = locale.value
+window.addEventListener('jobhunter:unauthorized', handleUnauthorized)
+onMounted(loadDashboard)
+onBeforeUnmount(() => {
+  window.removeEventListener('jobhunter:unauthorized', handleUnauthorized)
+})
 </script>
 
 <template>
@@ -271,7 +320,7 @@ document.documentElement.lang = locale.value
         </a>
         <a class="nav-link" href="#candidaturas">
           <span aria-hidden="true">▣</span> {{ tr('Candidaturas', 'Applications') }}
-          <b>3</b>
+          <b>{{ applications.length }}</b>
         </a>
         <a class="nav-link" href="#proximos-passos">
           <span aria-hidden="true">☆</span> {{ tr('Vagas salvas', 'Saved jobs') }}
@@ -287,10 +336,10 @@ document.documentElement.lang = locale.value
           <strong>{{ tr('Você não está sozinho.', 'You are not alone.') }}</strong>
           <p>{{ tr('Cada candidatura é um passo. Continue no seu ritmo.', 'Every application is a step. Keep your own pace.') }}</p>
         </div>
-        <button class="profile-button" type="button">
-          <span class="avatar">MS</span>
-          <span><strong>Murilo Silva</strong><small>{{ tr('Ver perfil', 'View profile') }}</small></span>
-          <span aria-hidden="true">⋯</span>
+        <button class="profile-button" type="button" @click="logout">
+          <span class="avatar">{{ userInitials }}</span>
+          <span><strong>{{ userName }}</strong><small>{{ tr('Sair da conta', 'Sign out') }}</small></span>
+          <span aria-hidden="true">↪</span>
         </button>
       </div>
     </aside>
@@ -327,7 +376,7 @@ document.documentElement.lang = locale.value
       <section class="welcome">
         <div>
           <p class="eyebrow">{{ tr('DOMINGO, 26 DE JULHO', 'SUNDAY, JULY 26') }}</p>
-          <h1>{{ tr('Olá, Murilo.', 'Hello, Murilo.') }} <span>{{ tr('Vamos em frente?', 'Shall we move forward?') }}</span></h1>
+          <h1>{{ tr(`Olá, ${firstName}.`, `Hello, ${firstName}.`) }} <span>{{ tr('Vamos em frente?', 'Shall we move forward?') }}</span></h1>
           <p>{{ tr('Organizamos o caminho para você focar no que realmente importa.', 'We organize the path so you can focus on what really matters.') }}</p>
         </div>
         <div class="ghost-orbit" aria-hidden="true">
@@ -344,22 +393,22 @@ document.documentElement.lang = locale.value
       <section class="summary-grid" :aria-label="tr('Resumo das candidaturas', 'Application summary')">
         <article class="stat-card">
           <div class="stat-icon violet" aria-hidden="true">↗</div>
-          <div><span>{{ tr('Candidaturas', 'Applications') }}</span><strong>{{ 12 + localApplications.length }}</strong></div>
-          <small><b>+3</b> {{ tr('nesta semana', 'this week') }}</small>
+          <div><span>{{ tr('Candidaturas', 'Applications') }}</span><strong>{{ applications.length }}</strong></div>
+          <small>{{ tr('Total no seu painel', 'Total in your dashboard') }}</small>
         </article>
         <article class="stat-card">
           <div class="stat-icon pink" aria-hidden="true">◉</div>
-          <div><span>{{ tr('Em andamento', 'In progress') }}</span><strong>5</strong></div>
+          <div><span>{{ tr('Em andamento', 'In progress') }}</span><strong>{{ appliedCount }}</strong></div>
           <small>{{ tr('Aguardando retorno', 'Awaiting reply') }}</small>
         </article>
         <article class="stat-card">
           <div class="stat-icon amber" aria-hidden="true">✦</div>
-          <div><span>{{ tr('Entrevistas', 'Interviews') }}</span><strong>2</strong></div>
-          <small><b class="orange">{{ tr('Próxima amanhã', 'Next one tomorrow') }}</b></small>
+          <div><span>{{ tr('Entrevistas', 'Interviews') }}</span><strong>{{ interviewCount }}</strong></div>
+          <small><b class="orange">{{ tr('Etapa de conversa', 'Conversation stage') }}</b></small>
         </article>
         <article class="stat-card">
           <div class="stat-icon blue" aria-hidden="true">♡</div>
-          <div><span>{{ tr('Vagas salvas', 'Saved jobs') }}</span><strong>8</strong></div>
+          <div><span>{{ tr('Vagas salvas', 'Saved jobs') }}</span><strong>{{ savedCount }}</strong></div>
           <small>{{ tr('Para analisar depois', 'Review later') }}</small>
         </article>
       </section>
@@ -392,7 +441,19 @@ document.documentElement.lang = locale.value
           </div>
         </div>
 
-        <div class="application-list">
+        <div v-if="isLoadingApplications" class="empty-state dashboard-loading">
+          <span class="loading-spinner" aria-hidden="true"></span>
+          <strong>{{ tr('Carregando suas candidaturas...', 'Loading your applications...') }}</strong>
+        </div>
+        <div v-else-if="loadError" class="empty-state dashboard-error" role="alert">
+          <span aria-hidden="true">!</span>
+          <strong>{{ tr('Não conseguimos carregar o painel', 'We could not load your dashboard') }}</strong>
+          <p>{{ loadError }}</p>
+          <button class="secondary-button" type="button" @click="loadDashboard">
+            {{ tr('Tentar novamente', 'Try again') }}
+          </button>
+        </div>
+        <div v-else class="application-list">
           <article
             v-for="application in filteredApplications"
             :key="application.id"
@@ -480,6 +541,7 @@ document.documentElement.lang = locale.value
       v-if="showApplicationForm"
       :locale="locale"
       :application="editingApplication"
+      :submitting="isSavingApplication"
       @close="showApplicationForm = false; editingApplication = null"
       @submit="saveApplication"
     />
@@ -503,7 +565,7 @@ document.documentElement.lang = locale.value
           <strong>{{ pendingDelete.role }}</strong>
           {{ tr('na empresa', 'at') }}
           <strong>{{ pendingDelete.company }}</strong>
-          {{ tr('será removida deste navegador.', 'will be removed from this browser.') }}
+          {{ tr('será removida do seu banco.', 'will be removed from your database.') }}
         </p>
         <div class="form-actions">
           <button class="secondary-button" type="button" @click="pendingDelete = null">

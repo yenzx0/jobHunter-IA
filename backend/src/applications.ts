@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
+import { createAuthMiddleware } from './middleware/auth.middleware.js'
+import type { ApplicationRepository } from './repositories/application.repository.js'
 
 const applicationSchema = z.object({
   company: z.string().trim().min(2).max(120),
@@ -18,25 +19,27 @@ const applicationUpdateSchema = applicationSchema
     message: 'Informe ao menos um campo para atualizar.',
   })
 
-type ApplicationInput = z.infer<typeof applicationSchema>
-
-type ApplicationRecord = ApplicationInput & {
-  id: string
-  createdAt: string
-  updatedAt: string
-}
-
-export function createApplicationsRouter() {
+export function createApplicationsRouter(
+  repository: ApplicationRepository,
+  jwtSecret?: string,
+) {
   const router = Router()
-  const applications = new Map<string, ApplicationRecord>()
 
-  router.get('/', (_request, response) => {
-    response.json({
-      data: Array.from(applications.values()),
-    })
+  if (jwtSecret) {
+    router.use(createAuthMiddleware(jwtSecret))
+  }
+
+  router.get('/', async (request, response) => {
+    try {
+      const applications = await repository.listByUser(request.userId ?? 'test-user')
+      response.json({ data: applications })
+    } catch (error) {
+      console.error('[applications:list]', error)
+      response.status(500).json({ error: 'Não foi possível carregar as candidaturas.' })
+    }
   })
 
-  router.post('/', (request, response) => {
+  router.post('/', async (request, response) => {
     const result = applicationSchema.safeParse(request.body)
 
     if (!result.success) {
@@ -47,26 +50,16 @@ export function createApplicationsRouter() {
       return
     }
 
-    const now = new Date().toISOString()
-    const application: ApplicationRecord = {
-      ...result.data,
-      id: randomUUID(),
-      createdAt: now,
-      updatedAt: now,
+    try {
+      const application = await repository.create(request.userId ?? 'test-user', result.data)
+      response.status(201).json({ data: application })
+    } catch (error) {
+      console.error('[applications:create]', error)
+      response.status(500).json({ error: 'Não foi possível salvar a candidatura.' })
     }
-
-    applications.set(application.id, application)
-    response.status(201).json({ data: application })
   })
 
-  router.patch('/:id', (request, response) => {
-    const application = applications.get(request.params.id)
-
-    if (!application) {
-      response.status(404).json({ error: 'Candidatura não encontrada.' })
-      return
-    }
-
+  router.patch('/:id', async (request, response) => {
     const result = applicationUpdateSchema.safeParse(request.body)
 
     if (!result.success) {
@@ -77,23 +70,42 @@ export function createApplicationsRouter() {
       return
     }
 
-    const updatedApplication: ApplicationRecord = {
-      ...application,
-      ...result.data,
-      updatedAt: new Date().toISOString(),
-    }
+    try {
+      const application = await repository.update(
+        request.userId ?? 'test-user',
+        request.params.id,
+        result.data,
+      )
 
-    applications.set(application.id, updatedApplication)
-    response.json({ data: updatedApplication })
+      if (!application) {
+        response.status(404).json({ error: 'Candidatura não encontrada.' })
+        return
+      }
+
+      response.json({ data: application })
+    } catch (error) {
+      console.error('[applications:update]', error)
+      response.status(500).json({ error: 'Não foi possível atualizar a candidatura.' })
+    }
   })
 
-  router.delete('/:id', (request, response) => {
-    if (!applications.delete(request.params.id)) {
-      response.status(404).json({ error: 'Candidatura não encontrada.' })
-      return
-    }
+  router.delete('/:id', async (request, response) => {
+    try {
+      const deleted = await repository.delete(
+        request.userId ?? 'test-user',
+        request.params.id,
+      )
 
-    response.status(204).send()
+      if (!deleted) {
+        response.status(404).json({ error: 'Candidatura não encontrada.' })
+        return
+      }
+
+      response.status(204).send()
+    } catch (error) {
+      console.error('[applications:delete]', error)
+      response.status(500).json({ error: 'Não foi possível excluir a candidatura.' })
+    }
   })
 
   return router

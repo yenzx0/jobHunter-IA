@@ -1,207 +1,130 @@
 # JobHunter AI
 
-O **JobHunter AI** será uma plataforma para ajudar pessoas a organizar a busca
-por emprego, acompanhar candidaturas e usar inteligência artificial como apoio
-durante o processo seletivo.
+O JobHunter AI é uma plataforma para organizar a busca por emprego de maneira
+clara, acolhedora e segura. O projeto reúne um painel Vue, uma API Node.js,
+autenticação e persistência em MySQL.
 
-Este repositório está no início do desenvolvimento. No momento, existe apenas a
-base técnica do frontend. Backend, banco de dados, inteligência artificial e
-automações ainda não foram implementados.
+## O que já funciona
 
-## Visão do produto
+- painel responsivo de candidaturas;
+- temas claro e escuro com transição animada;
+- interface em português e inglês;
+- cadastro e login de usuários;
+- senhas protegidas com hash bcrypt;
+- sessão autenticada com JWT;
+- criação, listagem, edição e exclusão de candidaturas;
+- dados persistidos no MySQL por meio do Prisma;
+- separação das candidaturas por usuário;
+- busca e filtros por status;
+- validação dos dados no frontend e no backend;
+- testes automatizados da API.
 
-Buscar emprego costuma envolver dezenas de abas, vagas repetidas, formulários,
-prazos e respostas que nunca chegam. O JobHunter AI pretende reunir esse
-processo em um ambiente único, claro e acolhedor.
-
-A plataforma deverá permitir:
-
-- encontrar e registrar oportunidades;
-- acompanhar cada candidatura em um painel;
-- organizar vagas por etapa, empresa, prioridade e prazo;
-- armazenar currículos e informações profissionais;
-- adaptar textos e materiais com apoio de IA;
-- gerar resumos e indicadores sobre a busca por emprego;
-- automatizar tarefas repetitivas de forma controlada no futuro.
-
-O sistema deve auxiliar o candidato, e não tomar decisões importantes sem sua
-confirmação.
+As automações de sites e os recursos de inteligência artificial ainda não foram
+implementados.
 
 ## Identidade visual
 
-O conceito visual é o **“fantasma do trabalho”**: a sensação de procurar vagas,
-enviar currículos e muitas vezes não receber resposta.
+O conceito é o “fantasma do trabalho”: uma representação amigável da sensação
+de enviar currículos e nem sempre receber resposta.
 
-A direção artística terá uma energia divertida e misteriosa, com uma paleta
-inspirada nas cores associadas ao Gengar, mas sem copiar o personagem, sua forma,
-seus símbolos ou elementos protegidos da franquia Pokémon.
+A paleta usa roxo profundo, violeta, lavanda e rosa, lembrando a energia das
+cores associadas ao Gengar, mas com personagem, formas e identidade próprios.
+Textos acolhedores, movimentos suaves e superfícies arredondadas ajudam a deixar
+o processo menos frio e mais humano.
 
-Paleta inicial planejada:
-
-- roxo profundo para fundos e áreas de destaque;
-- violeta vibrante para ações principais;
-- lavanda para superfícies e estados suaves;
-- rosa-magenta para pequenos detalhes;
-- azul noturno para contraste;
-- tons claros e quentes para equilibrar a interface.
-
-Para manter o produto humanizado, a interface deverá usar linguagem acolhedora,
-feedback claro, cantos arredondados, ilustrações originais e mensagens que
-reduzam a ansiedade do processo seletivo.
-
-## Funcionalidades planejadas
-
-### Painel de candidaturas
-
-- visualização em lista ou quadro;
-- etapas como “salva”, “candidatado”, “entrevista”, “proposta” e “encerrada”;
-- filtros por empresa, cargo, data, modalidade e status;
-- lembretes e histórico de movimentações;
-- métricas do funil de candidaturas.
-
-### Gestão de vagas
-
-- cadastro manual de uma oportunidade;
-- armazenamento do link e da descrição;
-- identificação de requisitos e palavras-chave;
-- comparação entre a vaga e o perfil do candidato;
-- prevenção de registros duplicados.
-
-### Inteligência artificial
-
-- resumo de descrições extensas;
-- identificação de habilidades exigidas;
-- apoio na adaptação de currículo e carta de apresentação;
-- preparação para entrevistas;
-- sugestões explicáveis, sempre sujeitas à revisão do usuário.
-
-Nenhuma informação deverá ser enviada a um provedor de IA sem transparência e
-consentimento.
-
-### Automação com Playwright
-
-Playwright poderá ser utilizado futuramente para tarefas autorizadas pelo
-usuário. As automações deverão respeitar termos de uso, limites dos sites,
-privacidade e mecanismos de segurança.
-
-O projeto **ainda não possui automações de candidatura implementadas ou
-ativadas**. O gerador do Vue adicionou apenas arquivos iniciais para futuros
-testes de interface.
-
-### Backend e banco de dados
-
-O backend será desenvolvido em Node.js e deverá concentrar:
-
-- API do sistema;
-- autenticação e autorização;
-- regras de negócio;
-- integração com banco de dados;
-- comunicação segura com serviços de IA;
-- execução e auditoria de tarefas futuras.
-
-O banco de dados ainda será escolhido. Ele deverá armazenar usuários, perfis,
-empresas, vagas, candidaturas, documentos, eventos e configurações, com atenção
-à Lei Geral de Proteção de Dados (LGPD).
-
-## Arquitetura planejada
+## Arquitetura
 
 ```text
-Usuário
-  |
-  v
-Frontend Vue 3
-  |
-  v
-API em Node.js
-  |----------------------|
-  v                      v
-Banco de dados      Serviços de IA
-  |
-  v
-Fila de tarefas e automações futuras
+Navegador
+   |
+   v
+Frontend Vue 3 — http://localhost:5173
+   |
+   | HTTP + JSON + token JWT
+   v
+Backend Node.js/Express — http://localhost:3333
+   |
+   v
+Prisma ORM
+   |
+   v
+MySQL — banco jobhunter_ai
 ```
 
-Quando o backend for iniciado, a estrutura principal poderá evoluir para:
+O backend segue uma arquitetura em camadas inspirada no repositório
+[Velten1/auth-api](https://github.com/Velten1/auth-api):
+
+```text
+routes
+  └── controllers
+        └── services
+              └── repositories
+                    └── Prisma / MySQL
+```
+
+A referência foi adaptada para TypeScript, Prisma atual, Zod, injeção de
+dependências e testes isolados.
+
+## Estrutura das pastas
 
 ```text
 jobHunter IA/
-├── frontend/       # Interface Vue 3
-├── backend/        # API Node.js
-├── docs/           # Decisões e documentação
-└── README.md       # Visão geral do projeto
+├── frontend/
+│   ├── src/components/       # Componentes visuais e formulários
+│   ├── src/services/         # Comunicação com a API
+│   ├── src/types/            # Tipos TypeScript
+│   └── src/views/            # Login e painel principal
+├── backend/
+│   ├── prisma/               # Modelo e migrações do banco
+│   └── src/
+│       ├── config/           # Ambiente e conexão Prisma
+│       ├── controllers/      # Entrada e saída HTTP
+│       ├── middleware/       # Verificação do JWT
+│       ├── repositories/     # Acesso aos dados
+│       ├── routes/           # Endereços da API
+│       ├── services/         # Regras de autenticação
+│       └── validators/       # Validação com Zod
+└── README.md
 ```
 
-Atualmente, `frontend/` e a base inicial de `backend/` existem.
+## Tecnologias
 
-## Tecnologias atuais
+### Frontend
 
 - Vue 3;
 - Vue Router;
 - TypeScript;
 - Vite;
-- ESLint e Oxlint;
-- Vitest e Vue Test Utils;
-- Playwright disponível apenas na configuração inicial de testes;
-- Node.js, Express e CORS no backend;
-- Prisma ORM e MySQL para persistência planejada;
-- bcrypt para proteção de senhas;
-- JWT para autenticação;
-- Zod para validação dos dados da API;
-- Git para controle de versão.
+- CSS responsivo;
+- Vitest e Playwright preparados para testes.
+
+### Backend
+
+- Node.js;
+- Express;
+- TypeScript;
+- Prisma ORM;
+- MySQL;
+- Zod;
+- bcryptjs;
+- JSON Web Token;
+- testes nativos do Node.js.
 
 ## Requisitos
 
-- Node.js `22.18.0` ou superior na série 22; ou `24.12.0` ou superior;
+- Node.js `22.18.0` ou superior na série 22, ou `24.12.0` ou superior;
 - npm;
-- Git.
+- Git;
+- MySQL 8.
 
-O ambiente usado na criação do projeto possui:
+Neste computador, usamos `npm.cmd` porque a política do PowerShell pode bloquear
+o atalho `npm.ps1`.
 
-- Node.js `24.18.0`;
-- npm `11.8.0`;
-- Git `2.51.2`.
+## Configuração inicial do banco
 
-## Como executar o frontend
+Esta parte precisa ser feita apenas ao preparar uma nova instalação.
 
-Entre na pasta:
-
-```powershell
-cd frontend
-```
-
-Instale as dependências:
-
-```powershell
-npm.cmd install
-```
-
-Inicie o ambiente de desenvolvimento:
-
-```powershell
-npm.cmd run dev
-```
-
-O terminal mostrará um endereço local. Abra esse endereço no navegador para
-visualizar a aplicação.
-
-> Neste computador, usamos `npm.cmd` porque a política do PowerShell bloqueia o
-> atalho `npm.ps1`. Isso não representa um problema na instalação do npm.
-
-## Comandos disponíveis
-
-| Comando | Finalidade |
-| --- | --- |
-| `npm.cmd run dev` | Inicia o servidor local com atualização automática |
-| `npm.cmd run build` | Verifica os tipos e gera a versão de produção |
-| `npm.cmd run preview` | Visualiza localmente a versão de produção |
-| `npm.cmd run type-check` | Verifica erros de TypeScript |
-| `npm.cmd run lint` | Analisa e formata o código conforme as regras |
-| `npm.cmd run test:unit` | Executa os testes unitários |
-| `npm.cmd run test:e2e` | Reservado para futuros testes de interface |
-
-## Como executar o backend
-
-Abra outro terminal, entre na pasta:
+Entre no backend:
 
 ```powershell
 cd backend
@@ -213,134 +136,238 @@ Instale as dependências:
 npm.cmd install
 ```
 
-Crie seu arquivo local de configuração a partir do exemplo:
+Crie o arquivo local de configuração:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Abra o novo `.env` e substitua `SUA_SENHA` pela senha do seu MySQL. Troque
-também `JWT_SECRET` por uma chave longa e exclusiva. Esse arquivo é ignorado
-pelo Git e nunca deve ser publicado.
+No arquivo `backend/.env`, informe a senha verdadeira do MySQL e uma chave JWT
+longa:
 
-Crie no MySQL um banco vazio chamado `jobhunter_ai`. Depois gere o cliente e
-execute a primeira migração:
+```env
+DATABASE_HOST="localhost"
+DATABASE_PORT="3306"
+DATABASE_USER="root"
+DATABASE_PASSWORD="SUA_SENHA_REAL"
+DATABASE_NAME="jobhunter_ai"
+JWT_SECRET="UMA_CHAVE_LONGA_E_SECRETA"
+PORT="3333"
+```
+
+Nunca publique o `.env` nem compartilhe suas senhas. Esse arquivo é ignorado
+pelo Git.
+
+Crie o banco no MySQL:
+
+```sql
+CREATE DATABASE IF NOT EXISTS jobhunter_ai
+CHARACTER SET utf8mb4
+COLLATE utf8mb4_unicode_ci;
+```
+
+Gere o cliente Prisma e aplique as migrações:
 
 ```powershell
 npm.cmd run prisma:generate
-npm.cmd run prisma:migrate -- --name init
+npm.cmd run prisma:migrate
 ```
 
-Inicie a API em desenvolvimento:
+Neste projeto, a migração inicial já cria as tabelas `User` e `Application`,
+seus índices e o relacionamento entre elas.
+
+## Como executar o projeto
+
+O projeto usa dois servidores. Mantenha um terminal para o backend e outro para
+o frontend.
+
+### Terminal 1 — backend
+
+Na raiz do projeto:
 
 ```powershell
+cd backend
 npm.cmd run dev
 ```
 
-O backend ficará disponível em `http://localhost:3333`. Para confirmar que ele
-está funcionando, acesse:
+O backend ficará em:
+
+```text
+http://localhost:3333
+```
+
+Rota de diagnóstico:
 
 ```text
 http://localhost:3333/api/health
 ```
 
-Frontend e backend devem ficar abertos em terminais separados durante o
-desenvolvimento.
+Uma resposta com `"status":"ok"` confirma que a API está funcionando.
 
-### Rotas atuais da API
+### Terminal 2 — frontend
 
-| Método | Rota | Finalidade |
-| --- | --- | --- |
-| `GET` | `/api/health` | Confirma que o backend está funcionando |
-| `GET` | `/api/applications` | Lista as candidaturas da API |
-| `POST` | `/api/applications` | Cadastra uma candidatura |
-| `PATCH` | `/api/applications/:id` | Atualiza campos de uma candidatura |
-| `DELETE` | `/api/applications/:id` | Exclui uma candidatura |
-| `POST` | `/api/auth/register` | Registra um usuário |
-| `POST` | `/api/auth/login` | Autentica e devolve um JWT |
-| `GET` | `/api/auth/me` | Retorna o usuário autenticado |
+Abra um novo terminal na raiz do projeto:
 
-Por enquanto, a API armazena os dados apenas na memória do processo. Todos os
-registros são apagados quando o backend é reiniciado. Essa limitação é
-intencional até a escolha e configuração do banco de dados.
-
-### Arquitetura do backend
-
-O backend segue a separação em camadas usada como referência no projeto
-[Velten1/auth-api](https://github.com/Velten1/auth-api):
-
-```text
-routes
-  └── controllers
-        └── services
-              └── repositories
-                    └── Prisma / MySQL
+```powershell
+cd frontend
+npm.cmd install
+npm.cmd run dev
 ```
 
-- rotas definem os endereços da API;
-- controllers traduzem requisições e respostas HTTP;
-- services concentram regras de negócio;
-- repositories isolam o acesso aos dados;
-- middleware protege rotas usando JWT;
-- validators verificam os dados recebidos.
+Abra no navegador o endereço mostrado pelo Vite, normalmente:
 
-A implementação foi adaptada para TypeScript, Prisma moderno, Zod, testes
-isolados e respostas de erro consistentes.
+```text
+http://localhost:5173
+```
+
+Não abra `frontend/index.html` diretamente e não use o Live Server na porta
+`5500`. Aplicações Vue com Vite precisam ser executadas por `npm.cmd run dev`.
+
+## Primeiro acesso
+
+1. Abra `http://localhost:5173`.
+2. Selecione **Criar conta**.
+3. Informe nome, e-mail e uma senha.
+4. A senha precisa ter no mínimo 8 caracteres, uma letra maiúscula e um símbolo.
+5. Depois do cadastro, o sistema entra automaticamente no painel.
+6. Clique em **Nova candidatura** para salvar o primeiro registro no MySQL.
+
+O token da sessão fica somente neste navegador durante esta fase do
+desenvolvimento. No futuro, a autenticação poderá evoluir para cookies seguros e
+renovação de sessão.
+
+## Rotas da API
+
+### Diagnóstico
+
+| Método | Rota | Autenticação | Finalidade |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Não | Confirma que a API está funcionando |
+
+### Autenticação
+
+| Método | Rota | Autenticação | Finalidade |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | Não | Cria um usuário |
+| `POST` | `/api/auth/login` | Não | Valida credenciais e devolve um JWT |
+| `GET` | `/api/auth/me` | Sim | Retorna o usuário da sessão |
+
+### Candidaturas
+
+| Método | Rota | Autenticação | Finalidade |
+| --- | --- | --- | --- |
+| `GET` | `/api/applications` | Sim | Lista as candidaturas do usuário |
+| `POST` | `/api/applications` | Sim | Cria uma candidatura |
+| `PATCH` | `/api/applications/:id` | Sim | Atualiza uma candidatura do usuário |
+| `DELETE` | `/api/applications/:id` | Sim | Exclui uma candidatura do usuário |
+
+Nas rotas protegidas, o frontend envia:
+
+```http
+Authorization: Bearer SEU_TOKEN
+```
+
+O backend sempre usa o identificador do token ao consultar o banco. Assim, um
+usuário não consegue listar ou alterar candidaturas de outro.
+
+## Comandos úteis
+
+### Frontend
+
+| Comando | Finalidade |
+| --- | --- |
+| `npm.cmd run dev` | Inicia o frontend com atualização automática |
+| `npm.cmd run type-check` | Verifica os tipos do Vue e TypeScript |
+| `npm.cmd run build` | Verifica os tipos e gera a versão de produção |
+| `npm.cmd run lint` | Analisa e formata o código |
+| `npm.cmd run test:unit` | Executa testes unitários |
+| `npm.cmd run test:e2e` | Executa testes de interface |
+
+### Backend
+
+| Comando | Finalidade |
+| --- | --- |
+| `npm.cmd run dev` | Inicia a API com recarregamento automático |
+| `npm.cmd run type-check` | Verifica os tipos TypeScript |
+| `npm.cmd run build` | Gera o JavaScript de produção |
+| `npm.cmd test` | Executa os testes automatizados |
+| `npm.cmd run prisma:generate` | Atualiza o cliente Prisma |
+| `npm.cmd run prisma:migrate` | Cria ou aplica migrações em desenvolvimento |
+| `npm.cmd run prisma:studio` | Abre uma interface para visualizar o banco |
+
+## Erros comuns
+
+### Prisma `P1000`
+
+Significa que o MySQL recusou as credenciais. Confira
+`DATABASE_USER` e `DATABASE_PASSWORD` no `backend/.env`.
+
+### Um endereço foi digitado no PowerShell
+
+Endereços como `http://localhost:3333/api/health` devem ser abertos no
+navegador. Para consultá-los pelo PowerShell, use:
+
+```powershell
+Invoke-RestMethod http://localhost:3333/api/health
+```
+
+### O frontend não conecta ao backend
+
+Confirme que:
+
+- o backend está aberto em um terminal na porta `3333`;
+- o frontend está aberto em outro terminal na porta `5173`;
+- você não está usando a porta `5500`;
+- ambos os terminais continuam em execução.
+
+### Alterações do backend não apareceram
+
+Encerre somente o terminal do backend com `Ctrl + C` e execute novamente:
+
+```powershell
+npm.cmd run dev
+```
 
 ## Estado atual
 
-- [x] Ambiente verificado;
-- [x] repositório Git inicializado;
-- [x] frontend Vue 3 criado;
-- [x] dependências instaladas;
-- [x] verificação de TypeScript aprovada;
-- [x] build de produção aprovado;
-- [x] auditoria das dependências de produção sem vulnerabilidades;
-- [x] identidade visual inicial do JobHunter AI;
-- [x] primeira tela responsiva do painel com dados demonstrativos;
-- [x] temas claro e escuro com preferência salva no navegador;
-- [x] interface em português e inglês;
-- [x] cadastro de candidaturas com validação e armazenamento local provisório;
-- [x] edição e exclusão de candidaturas locais com confirmação;
-- [x] base do backend Node.js com Express;
-- [x] rota de diagnóstico e teste automatizado da API;
-- [x] API temporária de candidaturas com validação;
-- [x] arquitetura em camadas inspirada no `Velten1/auth-api`;
-- [x] cadastro, login e rota autenticada com testes;
-- [x] modelos Prisma de usuário e candidatura;
-- [ ] configuração local do MySQL e primeira migração;
-- [ ] integração entre frontend e API;
-- [ ] banco de dados;
-- [ ] autenticação;
-- [ ] integração com IA;
-- [ ] automações com Playwright.
+- [x] ambiente Node.js, npm e Git verificado;
+- [x] frontend Vue 3;
+- [x] painel responsivo e humanizado;
+- [x] temas claro e escuro;
+- [x] português e inglês;
+- [x] backend Node.js com Express;
+- [x] arquitetura inspirada no `Velten1/auth-api`;
+- [x] MySQL configurado;
+- [x] migração inicial aplicada;
+- [x] cadastro e login;
+- [x] rotas protegidas com JWT;
+- [x] senhas com hash bcrypt;
+- [x] candidaturas persistidas no MySQL;
+- [x] integração entre frontend e backend;
+- [x] testes de autenticação e isolamento por usuário;
+- [ ] recuperação de senha;
+- [ ] perfil profissional;
+- [ ] histórico das mudanças de etapa;
+- [ ] integração com inteligência artificial;
+- [ ] automações responsáveis com Playwright;
+- [ ] publicação em ambiente de produção.
 
-## Roadmap sugerido
+## Próximas etapas
 
-1. Criar a identidade visual e a página inicial.
-2. Modelar as telas e os dados do painel de candidaturas.
-3. Criar o backend em Node.js.
-4. Configurar e integrar o banco de dados MySQL.
-5. Conectar a autenticação ao frontend.
-6. Integrar recursos de inteligência artificial.
-7. Criar testes automatizados.
-8. Avaliar automações de sites caso a caso.
+1. testar cadastro e candidatura pela interface;
+2. adicionar recuperação de senha e sessões mais completas;
+3. modelar o perfil profissional;
+4. criar histórico e métricas reais do funil;
+5. integrar IA com consentimento e transparência;
+6. avaliar automações com Playwright somente para ações autorizadas;
+7. preparar a publicação com banco e segredos de produção.
 
-## Princípios do projeto
+## Princípios
 
-- controle do usuário sobre ações importantes;
 - privacidade desde o início;
+- controle do usuário sobre ações importantes;
 - transparência no uso de IA;
 - acessibilidade e linguagem simples;
-- automações responsáveis e auditáveis;
 - nenhuma candidatura enviada silenciosamente;
-- evolução incremental, com testes a cada etapa.
-
-## Observação
-
-Este projeto está em desenvolvimento e ainda não deve ser usado para armazenar
-dados pessoais reais ou executar candidaturas.
-
-As candidaturas adicionadas nesta fase são armazenadas somente no navegador
-atual, como recurso provisório para o protótipo. Elas não são sincronizadas,
-possuem autenticação ou substituem o banco de dados planejado.
+- automações responsáveis e auditáveis;
+- evolução incremental com testes.

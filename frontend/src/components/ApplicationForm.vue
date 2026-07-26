@@ -5,6 +5,7 @@ import type { Application, ApplicationDraft, ApplicationStatus, WorkMode } from 
 const props = defineProps<{
   locale: 'pt-BR' | 'en'
   application?: Application | null
+  submitting?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -193,11 +194,11 @@ function submitForm() {
         <div class="form-coming-next">
           <span aria-hidden="true">✦</span>
           <p>
-            <strong>{{ tr('Salvamento local:', 'Local saving:') }}</strong>
+            <strong>{{ tr('Salvamento seguro:', 'Secure saving:') }}</strong>
             {{
               tr(
-                'os dados ficarão somente neste navegador até criarmos o banco de dados.',
-                'data will remain only in this browser until we build the database.',
+                'os dados serão enviados ao seu backend e armazenados no MySQL.',
+                'data will be sent to your backend and stored in MySQL.',
               )
             }}
           </p>
@@ -207,8 +208,14 @@ function submitForm() {
           <button class="secondary-button" type="button" @click="emit('close')">
             {{ tr('Cancelar', 'Cancel') }}
           </button>
-          <button class="primary-button" type="submit">
-            {{ props.application ? tr('Salvar alterações', 'Save changes') : tr('Salvar candidatura', 'Save application') }}
+          <button class="primary-button" type="submit" :disabled="props.submitting">
+            {{
+              props.submitting
+                ? tr('Salvando...', 'Saving...')
+                : props.application
+                  ? tr('Salvar alterações', 'Save changes')
+                  : tr('Salvar candidatura', 'Save application')
+            }}
           </button>
         </div>
       </form>

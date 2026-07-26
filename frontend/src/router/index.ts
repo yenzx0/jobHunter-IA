@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { getAuthToken } from '@/services/api'
 import HomeView from '../views/HomeView.vue'
 
 const router = createRouter({
@@ -8,16 +9,26 @@ const router = createRouter({
       path: '/',
       name: 'home',
       component: HomeView,
+      meta: { requiresAuth: true },
     },
     {
-      path: '/about',
-      name: 'about',
-      // route level code-splitting
-      // this generates a separate chunk (About.[hash].js) for this route
-      // which is lazy-loaded when the route is visited.
-      component: () => import('../views/AboutView.vue'),
+      path: '/entrar',
+      name: 'auth',
+      component: () => import('../views/AuthView.vue'),
     },
   ],
+})
+
+router.beforeEach((to) => {
+  const isAuthenticated = Boolean(getAuthToken())
+
+  if (to.meta.requiresAuth && !isAuthenticated) {
+    return { name: 'auth' }
+  }
+
+  if (to.name === 'auth' && isAuthenticated) {
+    return { name: 'home' }
+  }
 })
 
 export default router

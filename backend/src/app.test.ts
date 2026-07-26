@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AddressInfo } from 'node:net'
+import jwt from 'jsonwebtoken'
 import { createApp } from './app.js'
 import { InMemoryAuthRepository } from './repositories/in-memory-auth.repository.js'
+import { InMemoryApplicationRepository } from './repositories/in-memory-application.repository.js'
 import { AuthService } from './services/auth.service.js'
 
 test('GET /api/health informa que o backend está funcionando', async (context) => {
@@ -88,6 +90,57 @@ test('API permite cadastrar, listar, editar e excluir uma candidatura', async (c
     body: JSON.stringify({ status: 'Salva' }),
   })
   assert.equal(missingResponse.status, 404)
+})
+
+test('candidaturas exigem login e ficam separadas por usuário', async (context) => {
+  const jwtSecret = 'segredo-de-teste-com-mais-de-32-caracteres'
+  const applicationRepository = new InMemoryApplicationRepository()
+  const server = createApp({ applicationRepository, jwtSecret }).listen(0)
+  context.after(() => server.close())
+
+  await new Promise<void>((resolve) => {
+    server.once('listening', resolve)
+  })
+
+  const address = server.address() as AddressInfo
+  const baseUrl = `http://127.0.0.1:${address.port}/api/applications`
+  const createToken = (userId: string) =>
+    jwt.sign({ userId }, jwtSecret, {
+      expiresIn: '1h',
+      issuer: 'jobhunter-ai',
+      audience: 'jobhunter-ai-web',
+    })
+
+  const unauthorizedResponse = await fetch(baseUrl)
+  assert.equal(unauthorizedResponse.status, 401)
+
+  const createResponse = await fetch(baseUrl, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${createToken('user-a')}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      company: 'Nuvem Labs',
+      role: 'Frontend Júnior',
+      location: 'São Paulo, SP',
+      mode: 'Remoto',
+      status: 'Salva',
+    }),
+  })
+  assert.equal(createResponse.status, 201)
+
+  const ownerResponse = await fetch(baseUrl, {
+    headers: { authorization: `Bearer ${createToken('user-a')}` },
+  })
+  const ownerBody = await ownerResponse.json()
+  assert.equal(ownerBody.data.length, 1)
+
+  const otherUserResponse = await fetch(baseUrl, {
+    headers: { authorization: `Bearer ${createToken('user-b')}` },
+  })
+  const otherUserBody = await otherUserResponse.json()
+  assert.equal(otherUserBody.data.length, 0)
 })
 
 test('autenticação permite cadastro, login e acesso protegido', async (context) => {

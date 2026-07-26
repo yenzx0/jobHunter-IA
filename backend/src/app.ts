@@ -1,12 +1,15 @@
 import cors from 'cors'
 import express from 'express'
 import { createApplicationsRouter } from './applications.js'
+import { InMemoryApplicationRepository } from './repositories/in-memory-application.repository.js'
 import { createAuthRouter } from './routes/auth.routes.js'
+import type { ApplicationRepository } from './repositories/application.repository.js'
 import type { AuthService } from './services/auth.service.js'
 
 type AppOptions = {
   authService?: AuthService
   jwtSecret?: string
+  applicationRepository?: ApplicationRepository
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -28,7 +31,15 @@ export function createApp(options: AppOptions = {}) {
     })
   })
 
-  app.use('/api/applications', createApplicationsRouter())
+  const applicationRepository =
+    options.applicationRepository ?? new InMemoryApplicationRepository()
+  app.use(
+    '/api/applications',
+    createApplicationsRouter(
+      applicationRepository,
+      options.applicationRepository ? options.jwtSecret : undefined,
+    ),
+  )
   if (options.authService && options.jwtSecret) {
     app.use('/api/auth', createAuthRouter(options.authService, options.jwtSecret))
   }
