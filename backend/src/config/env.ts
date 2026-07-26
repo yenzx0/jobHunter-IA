@@ -12,4 +12,17 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3333),
 })
 
-export const env = envSchema.parse(process.env)
+const result = envSchema.safeParse(process.env)
+
+if (!result.success) {
+  const missingVariables = result.error.issues
+    .map((issue) => issue.path.join('.'))
+    .filter(Boolean)
+    .join(', ')
+
+  throw new Error(
+    `Configuração incompleta. Revise backend/.env. Variáveis inválidas ou ausentes: ${missingVariables}`,
+  )
+}
+
+export const env = result.data
