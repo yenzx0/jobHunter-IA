@@ -131,7 +131,7 @@ jobHunter IA/
 └── README.md       # Visão geral do projeto
 ```
 
-Atualmente, somente `frontend/` existe.
+Atualmente, `frontend/` e a base inicial de `backend/` existem.
 
 ## Tecnologias atuais
 
@@ -142,6 +142,7 @@ Atualmente, somente `frontend/` existe.
 - ESLint e Oxlint;
 - Vitest e Vue Test Utils;
 - Playwright disponível apenas na configuração inicial de testes;
+- Node.js, Express e CORS no backend;
 - Git para controle de versão.
 
 ## Requisitos
@@ -194,6 +195,36 @@ visualizar a aplicação.
 | `npm.cmd run test:unit` | Executa os testes unitários |
 | `npm.cmd run test:e2e` | Reservado para futuros testes de interface |
 
+## Como executar o backend
+
+Abra outro terminal, entre na pasta:
+
+```powershell
+cd backend
+```
+
+Instale as dependências:
+
+```powershell
+npm.cmd install
+```
+
+Inicie a API em desenvolvimento:
+
+```powershell
+npm.cmd run dev
+```
+
+O backend ficará disponível em `http://localhost:3333`. Para confirmar que ele
+está funcionando, acesse:
+
+```text
+http://localhost:3333/api/health
+```
+
+Frontend e backend devem ficar abertos em terminais separados durante o
+desenvolvimento.
+
 ## Estado atual
 
 - [x] Ambiente verificado;
@@ -209,7 +240,9 @@ visualizar a aplicação.
 - [x] interface em português e inglês;
 - [x] cadastro de candidaturas com validação e armazenamento local provisório;
 - [x] edição e exclusão de candidaturas locais com confirmação;
-- [ ] backend Node.js;
+- [x] base do backend Node.js com Express;
+- [x] rota de diagnóstico e teste automatizado da API;
+- [ ] API de candidaturas;
 - [ ] banco de dados;
 - [ ] autenticação;
 - [ ] integração com IA;
