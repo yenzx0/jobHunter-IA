@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import {
   ApiError,
@@ -17,8 +17,10 @@ import type { Application, ApplicationDraft, ApplicationStatus } from '@/types/a
 
 type Locale = 'pt-BR' | 'en'
 type Theme = 'light' | 'dark'
+type DashboardPage = 'home' | 'applications' | 'saved-jobs' | 'profile'
 
 const router = useRouter()
+const route = useRoute()
 const applications = ref<Application[]>([])
 const currentUser = ref<AuthUser | null>(null)
 const isLoadingApplications = ref(true)
@@ -51,6 +53,34 @@ const interviewCount = computed(
 const savedCount = computed(
   () => applications.value.filter((application) => application.status === 'Salva').length,
 )
+const activePage = computed<DashboardPage>(() => {
+  const routeName = String(route.name)
+  return ['applications', 'saved-jobs', 'profile'].includes(routeName)
+    ? (routeName as DashboardPage)
+    : 'home'
+})
+const visibleApplications = computed(() => {
+  const items = filteredApplications.value
+  return activePage.value === 'home' ? items.slice(0, 3) : items
+})
+const memberSince = computed(() => {
+  if (!currentUser.value) return tr('Carregando...', 'Loading...')
+
+  return new Intl.DateTimeFormat(locale.value, {
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(currentUser.value.createdAt))
+})
+const applicationsPageTitle = computed(() => {
+  if (activePage.value === 'saved-jobs') return tr('Vagas salvas', 'Saved jobs')
+  if (activePage.value === 'applications') return tr('Todas as candidaturas', 'All applications')
+  return tr('Candidaturas recentes', 'Recent applications')
+})
+const applicationsPageEyebrow = computed(() => {
+  if (activePage.value === 'saved-jobs') return tr('PARA ANALISAR', 'TO REVIEW')
+  if (activePage.value === 'applications') return tr('SEU FUNIL', 'YOUR PIPELINE')
+  return tr('SEU CAMINHO', 'YOUR JOURNEY')
+})
 
 function tr(portuguese: string, english: string) {
   return locale.value === 'pt-BR' ? portuguese : english
@@ -77,7 +107,12 @@ function translateRole(role: string) {
 
 function translateMode(mode: string) {
   if (locale.value === 'pt-BR') return mode
-  return mode === 'Remoto' ? 'Remote' : 'Hybrid'
+  const modes: Record<string, string> = {
+    Remoto: 'Remote',
+    Híbrido: 'Hybrid',
+    Presencial: 'On-site',
+  }
+  return modes[mode] || mode
 }
 
 function translateUpdated(updated: string) {
@@ -129,7 +164,9 @@ const filteredApplications = computed(() => {
 
   return applications.value.filter((application) => {
     const matchesFilter =
-      activeFilter.value === 'Todas' || application.status === activeFilter.value
+      activePage.value === 'saved-jobs'
+        ? application.status === 'Salva'
+        : activeFilter.value === 'Todas' || application.status === activeFilter.value
     const matchesQuery =
       !normalizedQuery ||
       `${application.company} ${application.role} ${translateRole(application.role)} ${application.location}`
@@ -303,7 +340,7 @@ onBeforeUnmount(() => {
     :class="[`theme-${theme}`, { 'theme-changing': isThemeChanging }]"
   >
     <aside class="sidebar" :aria-label="tr('Navegação principal', 'Main navigation')">
-      <a class="brand" href="#" :aria-label="tr('JobHunter AI — início', 'JobHunter AI — home')">
+      <RouterLink class="brand" to="/" :aria-label="tr('JobHunter AI — início', 'JobHunter AI — home')">
         <span class="brand-mark" aria-hidden="true">
           <span class="brand-eye"></span>
           <span class="brand-eye"></span>
@@ -312,22 +349,23 @@ onBeforeUnmount(() => {
           <strong>JobHunter</strong>
           <small>AI</small>
         </span>
-      </a>
+      </RouterLink>
 
       <nav class="main-nav">
-        <a class="nav-link active" href="#inicio">
+        <RouterLink class="nav-link" to="/">
           <span aria-hidden="true">⌂</span> {{ tr('Visão geral', 'Overview') }}
-        </a>
-        <a class="nav-link" href="#candidaturas">
+        </RouterLink>
+        <RouterLink class="nav-link" to="/candidaturas">
           <span aria-hidden="true">▣</span> {{ tr('Candidaturas', 'Applications') }}
           <b>{{ applications.length }}</b>
-        </a>
-        <a class="nav-link" href="#proximos-passos">
+        </RouterLink>
+        <RouterLink class="nav-link" to="/vagas-salvas">
           <span aria-hidden="true">☆</span> {{ tr('Vagas salvas', 'Saved jobs') }}
-        </a>
-        <a class="nav-link" href="#perfil">
+          <b v-if="savedCount">{{ savedCount }}</b>
+        </RouterLink>
+        <RouterLink class="nav-link" to="/perfil">
           <span aria-hidden="true">♙</span> {{ tr('Meu perfil', 'My profile') }}
-        </a>
+        </RouterLink>
       </nav>
 
       <div class="sidebar-bottom">
@@ -336,20 +374,20 @@ onBeforeUnmount(() => {
           <strong>{{ tr('Você não está sozinho.', 'You are not alone.') }}</strong>
           <p>{{ tr('Cada candidatura é um passo. Continue no seu ritmo.', 'Every application is a step. Keep your own pace.') }}</p>
         </div>
-        <button class="profile-button" type="button" @click="logout">
+        <RouterLink class="profile-button" to="/perfil">
           <span class="avatar">{{ userInitials }}</span>
-          <span><strong>{{ userName }}</strong><small>{{ tr('Sair da conta', 'Sign out') }}</small></span>
-          <span aria-hidden="true">↪</span>
-        </button>
+          <span><strong>{{ userName }}</strong><small>{{ tr('Ver meu perfil', 'View my profile') }}</small></span>
+          <span aria-hidden="true">›</span>
+        </RouterLink>
       </div>
     </aside>
 
     <main id="inicio" class="dashboard">
       <header class="topbar">
-        <button class="mobile-brand" type="button" :aria-label="tr('Abrir menu', 'Open menu')">
+        <RouterLink class="mobile-brand" to="/" :aria-label="tr('Ir para o início', 'Go to home')">
           <span class="brand-mark mini" aria-hidden="true"></span>
           <strong>JobHunter AI</strong>
-        </button>
+        </RouterLink>
         <div class="top-actions">
           <button
             class="preference-button"
@@ -367,13 +405,25 @@ onBeforeUnmount(() => {
           >
             <span aria-hidden="true">{{ theme === 'light' ? '☾' : '☀' }}</span>
           </button>
-          <button class="primary-button" type="button" @click="openNewApplication">
+          <button
+            v-if="activePage !== 'profile'"
+            class="primary-button"
+            type="button"
+            @click="openNewApplication"
+          >
             <span aria-hidden="true">＋</span> {{ tr('Nova candidatura', 'New application') }}
           </button>
         </div>
       </header>
 
-      <section class="welcome">
+      <nav class="mobile-tabs" :aria-label="tr('Navegação do painel', 'Dashboard navigation')">
+        <RouterLink to="/" :aria-label="tr('Visão geral', 'Overview')">⌂</RouterLink>
+        <RouterLink to="/candidaturas" :aria-label="tr('Candidaturas', 'Applications')">▣</RouterLink>
+        <RouterLink to="/vagas-salvas" :aria-label="tr('Vagas salvas', 'Saved jobs')">☆</RouterLink>
+        <RouterLink to="/perfil" :aria-label="tr('Meu perfil', 'My profile')">♙</RouterLink>
+      </nav>
+
+      <section v-if="activePage === 'home'" class="welcome">
         <div>
           <p class="eyebrow">{{ tr('DOMINGO, 26 DE JULHO', 'SUNDAY, JULY 26') }}</p>
           <h1>{{ tr(`Olá, ${firstName}.`, `Hello, ${firstName}.`) }} <span>{{ tr('Vamos em frente?', 'Shall we move forward?') }}</span></h1>
@@ -390,7 +440,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section class="summary-grid" :aria-label="tr('Resumo das candidaturas', 'Application summary')">
+      <section v-if="activePage === 'home'" class="summary-grid" :aria-label="tr('Resumo das candidaturas', 'Application summary')">
         <article class="stat-card">
           <div class="stat-icon violet" aria-hidden="true">↗</div>
           <div><span>{{ tr('Candidaturas', 'Applications') }}</span><strong>{{ applications.length }}</strong></div>
@@ -413,13 +463,47 @@ onBeforeUnmount(() => {
         </article>
       </section>
 
-      <section id="candidaturas" class="content-card applications-card">
+      <section
+        v-if="activePage === 'applications' || activePage === 'saved-jobs'"
+        class="page-intro"
+      >
+        <div>
+          <p class="eyebrow">{{ applicationsPageEyebrow }}</p>
+          <h1>{{ applicationsPageTitle }}</h1>
+          <p>
+            {{
+              activePage === 'saved-jobs'
+                ? tr(
+                    'Oportunidades que você separou para analisar com calma.',
+                    'Opportunities you set aside to review carefully.',
+                  )
+                : tr(
+                    'Acompanhe cada oportunidade e mova seu processo adiante.',
+                    'Track every opportunity and keep your process moving.',
+                  )
+            }}
+          </p>
+        </div>
+        <div class="page-count">
+          <strong>{{ activePage === 'saved-jobs' ? savedCount : applications.length }}</strong>
+          <span>{{ activePage === 'saved-jobs' ? tr('salvas', 'saved') : tr('no total', 'in total') }}</span>
+        </div>
+      </section>
+
+      <section
+        v-if="activePage !== 'profile'"
+        id="candidaturas"
+        class="content-card applications-card"
+        :class="{ 'applications-page-card': activePage !== 'home' }"
+      >
         <div class="section-heading">
           <div>
-            <p class="eyebrow">{{ tr('SEU CAMINHO', 'YOUR JOURNEY') }}</p>
-            <h2>{{ tr('Candidaturas recentes', 'Recent applications') }}</h2>
+            <p class="eyebrow">{{ applicationsPageEyebrow }}</p>
+            <h2>{{ applicationsPageTitle }}</h2>
           </div>
-          <a href="#candidaturas">{{ tr('Ver todas', 'View all') }} <span aria-hidden="true">→</span></a>
+          <RouterLink v-if="activePage === 'home'" to="/candidaturas">
+            {{ tr('Ver todas', 'View all') }} <span aria-hidden="true">→</span>
+          </RouterLink>
         </div>
 
         <div class="toolbar">
@@ -428,7 +512,11 @@ onBeforeUnmount(() => {
             <span class="sr-only">{{ tr('Buscar candidaturas', 'Search applications') }}</span>
             <input v-model="query" type="search" :placeholder="tr('Busque por vaga ou empresa', 'Search by role or company')" />
           </label>
-          <div class="filters" :aria-label="tr('Filtrar por status', 'Filter by status')">
+          <div
+            v-if="activePage !== 'saved-jobs'"
+            class="filters"
+            :aria-label="tr('Filtrar por status', 'Filter by status')"
+          >
             <button
               v-for="filter in ['Todas', 'Candidatado', 'Entrevista', 'Salva'] as const"
               :key="filter"
@@ -455,7 +543,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-else class="application-list">
           <article
-            v-for="application in filteredApplications"
+            v-for="application in visibleApplications"
             :key="application.id"
             class="application-row"
           >
@@ -491,15 +579,38 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </article>
-          <div v-if="filteredApplications.length === 0" class="empty-state">
-            <span aria-hidden="true">☁</span>
-            <strong>{{ tr('Nenhuma candidatura encontrada', 'No applications found') }}</strong>
-            <p>{{ tr('Tente outro termo ou filtro.', 'Try another term or filter.') }}</p>
+          <div v-if="visibleApplications.length === 0" class="empty-state">
+            <span aria-hidden="true">{{ activePage === 'saved-jobs' ? '☆' : '☁' }}</span>
+            <strong>
+              {{
+                activePage === 'saved-jobs'
+                  ? tr('Nenhuma vaga salva ainda', 'No saved jobs yet')
+                  : tr('Nenhuma candidatura encontrada', 'No applications found')
+              }}
+            </strong>
+            <p>
+              {{
+                activePage === 'saved-jobs'
+                  ? tr(
+                      'Cadastre uma oportunidade com o status “Salva”.',
+                      'Add an opportunity with the “Saved” status.',
+                    )
+                  : tr('Tente outro termo ou filtro.', 'Try another term or filter.')
+              }}
+            </p>
+            <button
+              v-if="activePage === 'saved-jobs' && !query"
+              class="secondary-button"
+              type="button"
+              @click="openNewApplication"
+            >
+              {{ tr('Salvar uma oportunidade', 'Save an opportunity') }}
+            </button>
           </div>
         </div>
       </section>
 
-      <section id="proximos-passos" class="bottom-grid">
+      <section v-if="activePage === 'home'" id="proximos-passos" class="bottom-grid">
         <article class="content-card next-step">
           <div class="section-heading">
             <div>
@@ -532,6 +643,91 @@ onBeforeUnmount(() => {
             <span class="today" style="height: 100%"></span>
           </div>
         </article>
+      </section>
+
+      <section v-if="activePage === 'profile'" id="perfil" class="profile-page">
+        <div v-if="isLoadingApplications" class="content-card empty-state profile-loading">
+          <span class="loading-spinner" aria-hidden="true"></span>
+          <strong>{{ tr('Carregando seu perfil...', 'Loading your profile...') }}</strong>
+        </div>
+
+        <div v-else-if="loadError" class="content-card empty-state dashboard-error profile-loading" role="alert">
+          <span aria-hidden="true">!</span>
+          <strong>{{ tr('Não conseguimos carregar seu perfil', 'We could not load your profile') }}</strong>
+          <p>{{ loadError }}</p>
+          <button class="secondary-button" type="button" @click="loadDashboard">
+            {{ tr('Tentar novamente', 'Try again') }}
+          </button>
+        </div>
+
+        <div v-else class="page-intro profile-intro">
+          <div>
+            <p class="eyebrow">{{ tr('SUA CONTA', 'YOUR ACCOUNT') }}</p>
+            <h1>{{ tr('Meu perfil', 'My profile') }}</h1>
+            <p>
+              {{
+                tr(
+                  'Suas informações e um resumo da sua jornada no JobHunter AI.',
+                  'Your information and a summary of your JobHunter AI journey.',
+                )
+              }}
+            </p>
+          </div>
+          <div class="profile-hero-avatar">{{ userInitials }}</div>
+        </div>
+
+        <div v-if="!isLoadingApplications && !loadError" class="profile-grid">
+          <article class="content-card profile-details">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">{{ tr('DADOS PESSOAIS', 'PERSONAL DETAILS') }}</p>
+                <h2>{{ userName }}</h2>
+              </div>
+              <span class="profile-status"><i></i>{{ tr('Conta ativa', 'Active account') }}</span>
+            </div>
+
+            <dl class="profile-data">
+              <div>
+                <dt>{{ tr('Nome', 'Name') }}</dt>
+                <dd>{{ userName }}</dd>
+              </div>
+              <div>
+                <dt>{{ tr('E-mail', 'Email') }}</dt>
+                <dd>{{ currentUser?.email || tr('Carregando...', 'Loading...') }}</dd>
+              </div>
+              <div>
+                <dt>{{ tr('Membro desde', 'Member since') }}</dt>
+                <dd>{{ memberSince }}</dd>
+              </div>
+              <div>
+                <dt>{{ tr('Idioma', 'Language') }}</dt>
+                <dd>{{ locale === 'pt-BR' ? 'Português' : 'English' }}</dd>
+              </div>
+            </dl>
+          </article>
+
+          <article class="content-card profile-summary">
+            <p class="eyebrow">{{ tr('SUA JORNADA', 'YOUR JOURNEY') }}</p>
+            <h2>{{ tr('Seu progresso até aqui', 'Your progress so far') }}</h2>
+            <div class="profile-numbers">
+              <div><strong>{{ applications.length }}</strong><span>{{ tr('candidaturas', 'applications') }}</span></div>
+              <div><strong>{{ savedCount }}</strong><span>{{ tr('vagas salvas', 'saved jobs') }}</span></div>
+              <div><strong>{{ interviewCount }}</strong><span>{{ tr('entrevistas', 'interviews') }}</span></div>
+            </div>
+            <p>{{ tr('Cada registro conta uma parte da sua trajetória.', 'Every record tells part of your journey.') }}</p>
+          </article>
+
+          <article class="content-card account-actions">
+            <div>
+              <p class="eyebrow">{{ tr('SESSÃO', 'SESSION') }}</p>
+              <h2>{{ tr('Controle da conta', 'Account controls') }}</h2>
+              <p>{{ tr('Encerre o acesso neste navegador quando terminar.', 'Sign out on this browser when you are done.') }}</p>
+            </div>
+            <button class="danger-button" type="button" @click="logout">
+              {{ tr('Sair da minha conta', 'Sign out of my account') }}
+            </button>
+          </article>
+        </div>
       </section>
 
       <footer>JobHunter AI · {{ tr('Seu caminho, no seu ritmo.', 'Your journey, at your pace.') }}</footer>
@@ -585,7 +781,7 @@ onBeforeUnmount(() => {
         <p class="eyebrow">{{ tr('PRIMEIRA VERSÃO', 'FIRST VERSION') }}</p>
         <h2 id="demo-title">{{ tr('Essa função chega no próximo passo.', 'This feature is coming in the next step.') }}</h2>
         <p>
-          {{ tr('A interface já está preparada. Em seguida, vamos criar o formulário e definir como os dados serão armazenados com segurança.', 'The interface is ready. Next, we will create the form and define how data will be stored securely.') }}
+          {{ tr('A preparação inteligente para entrevistas está planejada para uma próxima etapa do projeto.', 'Intelligent interview preparation is planned for a future project stage.') }}
         </p>
         <button class="primary-button" type="button" @click="showNotice = false">{{ tr('Entendi', 'Got it') }}</button>
       </section>

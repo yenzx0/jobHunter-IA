@@ -12,6 +12,24 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/candidaturas',
+      name: 'applications',
+      component: HomeView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/vagas-salvas',
+      name: 'saved-jobs',
+      component: HomeView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/perfil',
+      name: 'profile',
+      component: HomeView,
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/entrar',
       name: 'auth',
       component: () => import('../views/AuthView.vue'),

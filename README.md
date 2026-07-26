@@ -34,6 +34,7 @@ candidaturas sem misturar seus dados com os de outros usuários.
 ## O que já funciona
 
 - painel responsivo de candidaturas;
+- páginas próprias para candidaturas, vagas salvas e perfil;
 - temas claro e escuro com transição animada;
 - interface em português e inglês;
 - cadastro e login de usuários;
@@ -350,6 +351,18 @@ Não abra `frontend/index.html` diretamente e não use o Live Server na porta
 O token da sessão fica somente neste navegador durante esta fase do
 desenvolvimento. No futuro, a autenticação poderá evoluir para cookies seguros e
 renovação de sessão.
+
+### Navegação do painel
+
+| Página | Endereço | Finalidade |
+| --- | --- | --- |
+| Visão geral | `/` | Resumo do funil e candidaturas recentes |
+| Candidaturas | `/candidaturas` | Lista completa com busca, filtros, edição e exclusão |
+| Vagas salvas | `/vagas-salvas` | Oportunidades marcadas com o status `Salva` |
+| Meu perfil | `/perfil` | Dados da conta, resumo da jornada e encerramento da sessão |
+
+Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona para
+`/entrar`, e o backend continua validando o JWT nas operações de dados.
 
 ## Rotas da API
 
