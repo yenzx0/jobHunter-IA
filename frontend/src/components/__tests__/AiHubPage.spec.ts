@@ -28,9 +28,15 @@ describe('AiHubPage', () => {
 
     expect(wrapper.findAll('.ai-feature-card')).toHaveLength(7)
     expect(wrapper.text()).toContain('Central IA')
-    expect(wrapper.text()).toContain('Eu voo com você')
+    expect(wrapper.text()).toContain('eu vou te explicando')
 
-    await wrapper.findAll('.ai-feature-card')[0]?.trigger('click')
+    const analysisCard = wrapper.findAll('.ai-feature-card')[0]
+    await analysisCard?.trigger('mouseenter')
+    expect(wrapper.find('.ai-hunter-message').text()).toContain(
+      'pontos fortes, lacunas e sugestões',
+    )
+
+    await analysisCard?.trigger('click')
     expect(replace).toHaveBeenCalledWith({
       path: '/central-ia',
       query: { section: 'analysis' },

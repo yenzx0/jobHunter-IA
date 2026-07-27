@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AiAnalysisPage from '@/components/AiAnalysisPage.vue'
 import ApplicationAnswersPage from '@/components/ApplicationAnswersPage.vue'
@@ -31,6 +31,7 @@ type AiFeature = {
 const props = defineProps<{ locale: Locale }>()
 const route = useRoute()
 const router = useRouter()
+const previewedSection = ref<Exclude<AiHubSection, 'overview'> | null>(null)
 
 const tr = (portuguese: string, english: string) =>
   props.locale === 'pt-BR' ? portuguese : english
@@ -148,13 +149,20 @@ const activeSection = computed<AiHubSection>(() => {
 const activeFeature = computed(() =>
   features.value.find((feature) => feature.id === activeSection.value),
 )
+const previewedFeature = computed(() =>
+  features.value.find((feature) => feature.id === previewedSection.value),
+)
 
 const hunterMessage = computed(() =>
   activeFeature.value?.hunterTip
+  ?? previewedFeature.value?.hunterTip
   ?? tr(
-    'Escolha uma ferramenta. Eu voo com você e explico cada parte da Central IA.',
-    'Choose a tool. I will fly with you and explain every part of the AI Hub.',
+    'Posso ajudar? Passe por uma ferramenta e eu vou te explicando o que ela faz.',
+    'Can I help? Move through each tool and I will explain what it does.',
   ),
+)
+const hunterMessageKey = computed(() =>
+  activeFeature.value?.id ?? previewedFeature.value?.id ?? 'overview',
 )
 
 function selectSection(section: AiHubSection) {
@@ -166,6 +174,14 @@ function selectSection(section: AiHubSection) {
 
 function selectFromInput(event: Event) {
   selectSection((event.target as HTMLSelectElement).value as AiHubSection)
+}
+
+function previewFeature(section: Exclude<AiHubSection, 'overview'>) {
+  previewedSection.value = section
+}
+
+function clearFeaturePreview(section: Exclude<AiHubSection, 'overview'>) {
+  if (previewedSection.value === section) previewedSection.value = null
 }
 </script>
 
@@ -198,11 +214,18 @@ function selectFromInput(event: Event) {
         <span class="ai-flight-path path-two" aria-hidden="true"></span>
         <span class="ai-hunter-spark spark-a" aria-hidden="true">✦</span>
         <span class="ai-hunter-spark spark-b" aria-hidden="true">·</span>
-        <div class="ai-hunter-message">{{ hunterMessage }}</div>
-        <div class="ai-hunter" aria-hidden="true">
-          <span class="ai-hunter-eye"></span>
-          <span class="ai-hunter-eye"></span>
-          <span class="ai-hunter-smile"></span>
+        <div class="ai-hunter-guide">
+          <Transition name="hunter-message" mode="out-in">
+            <div :key="hunterMessageKey" class="ai-hunter-message">
+              <strong>{{ tr('Hunter explica:', 'Hunter explains:') }}</strong>
+              <span>{{ hunterMessage }}</span>
+            </div>
+          </Transition>
+          <div class="ai-hunter" aria-hidden="true">
+            <span class="ai-hunter-eye"></span>
+            <span class="ai-hunter-eye"></span>
+            <span class="ai-hunter-smile"></span>
+          </div>
         </div>
       </div>
     </header>
@@ -212,8 +235,13 @@ function selectFromInput(event: Event) {
         v-for="(feature, index) in features"
         :key="feature.id"
         class="ai-feature-card"
+        :class="{ 'is-previewed': previewedSection === feature.id }"
         type="button"
         :style="{ '--feature-index': index }"
+        @mouseenter="previewFeature(feature.id)"
+        @mouseleave="clearFeaturePreview(feature.id)"
+        @focus="previewFeature(feature.id)"
+        @blur="clearFeaturePreview(feature.id)"
         @click="selectSection(feature.id)"
       >
         <span class="ai-feature-icon" aria-hidden="true">{{ feature.icon }}</span>
