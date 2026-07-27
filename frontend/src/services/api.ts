@@ -30,16 +30,25 @@ export type ResumeMetadata = {
 }
 
 export type VacancyAnalysisResult = {
-  matchScore: number
-  verdict: 'LOW' | 'MEDIUM' | 'HIGH'
+  compatibilityScore: number
+  recommended: boolean
+  compatibilityLevel: 'LOW' | 'MODERATE' | 'GOOD' | 'HIGH'
   summary: string
+  matchedSkills: string[]
+  missingRequirements: string[]
   strengths: string[]
-  gaps: string[]
-  missingInformation: string[]
-  recommendations: string[]
+  risks: string[]
   resumeSuggestions: string[]
   applicationMessage: string
-  confidenceNote: string
+  scoreBreakdown: {
+    technicalSkills: number
+    experience: number
+    education: number
+    locationAndWorkModel: number
+    additionalRequirements: number
+  }
+  hasMissingMandatoryRequirement: boolean
+  scoringVersion: string
 }
 
 export type VacancyAnalysis = {
@@ -51,8 +60,193 @@ export type VacancyAnalysis = {
   status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
   result: VacancyAnalysisResult | null
   error: string | null
+  vacancyId: string | null
   userId: string
   createdAt: string
+  updatedAt: string
+}
+
+export type JobVacancy = {
+  id: string
+  title: string
+  company: string
+  platform: string | null
+  location: string | null
+  workModel: string | null
+  jobUrl: string | null
+  description: string
+  publishedAt: string | null
+  status: string
+  compatibilityScore: number | null
+  recommended: boolean | null
+  userId: string
+  createdAt: string
+  updatedAt: string
+  latestAnalysis: {
+    id: string
+    status: VacancyAnalysis['status']
+    result: VacancyAnalysisResult | null
+    error: string | null
+    createdAt: string
+  } | null
+}
+
+export type AuditEntry = {
+  id: string
+  userId: string
+  actionType: string
+  entityType: string
+  entityId: string | null
+  platform: string | null
+  status: string
+  summary: string
+  metadata: Record<string, unknown> | null
+  createdAt: string
+}
+
+export type KnowledgeDocument = {
+  id: string
+  title: string
+  description: string | null
+  documentType: string
+  sourceType: string
+  visibility: string
+  status: string
+  createdAt: string
+  updatedAt: string
+  _count: { chunks: number }
+}
+
+export type KnowledgeDocumentDetail = KnowledgeDocument & {
+  originalText: string
+  chunks: Array<{
+    id: string
+    content: string
+    category: string
+    confidence: string
+    visibility: string
+    allowedUses: string[]
+  }>
+}
+
+export type ApplicationAnswer = {
+  id: string
+  originalQuestion: string
+  answerType: string
+  answerValue: string
+  category: string
+  confidence: string
+  allowedAutoSubmit: boolean
+  sensitive: boolean
+  active: boolean
+}
+
+export type AutomationSettings = {
+  id: string
+  mode: 'MANUAL' | 'ASSISTED' | 'AUTOMATIC'
+  minimumCompatibility: number
+  maximumApplicationsPerDay: number
+  allowedRoles: string[]
+  excludedRoles: string[]
+  allowedLocations: string[]
+  allowedWorkModes: string[]
+  allowedEmploymentTypes: string[]
+  minimumSalary: number | null
+  allowUnknownSalary: boolean
+  allowNightShift: boolean
+  allowTravel: boolean
+  allowRelocation: boolean
+  requireReviewForOpenQuestions: boolean
+  requireReviewBeforeSubmission: true
+  active: boolean
+}
+
+export type AutomationSettingsAutofillResult = {
+  settings: AutomationSettings
+  suggestions: Pick<
+    AutomationSettings,
+    'allowedRoles' | 'allowedLocations' | 'allowedWorkModes' | 'allowedEmploymentTypes'
+  > & {
+    profile: {
+      desiredRole: string
+      city: string
+      bio: string
+      skills: string
+      experienceSummary: string
+      workPreference: string
+    }
+  }
+  profileUpdated: boolean
+}
+
+export type AssistedApplicationDraft = {
+  platform: string
+  vacancyExternalId: string
+  jobUrl: string
+  role: string
+  company: string
+  candidateName: string
+  candidateEmail: string
+  resumeId: string
+  resumeName: string
+  applicationMessage: string
+  questions: Array<{
+    id: string
+    label: string
+    answer: string | null
+    source: 'PROFILE' | 'APPROVED_ANSWER' | 'MANUAL'
+    requiresManualReview: boolean
+    sensitive: boolean
+  }>
+  requiresCaptcha: boolean
+  requiresAuthentication: boolean
+  manualActionReasons: string[]
+}
+
+export type AssistedApplication = {
+  id: string
+  company: string
+  role: string
+  location: string
+  mode: string
+  status: string
+  jobUrl: string | null
+  notes: string | null
+  vacancyId: string | null
+  preparation: {
+    draft: AssistedApplicationDraft
+    approval: {
+      required: true
+      approved: boolean
+      approvedAt: string | null
+      approvedBy: string | null
+    }
+    submission?: {
+      status: string
+      submittedAt: string | null
+      message: string
+      manualActionReasons: string[]
+    }
+  }
+  createdAt: string
+  updatedAt: string
+}
+
+export type LocalJobSearchResult = {
+  simulated: true
+  platform: 'LOCAL_TEST'
+  vacancies: JobVacancy[]
+}
+
+export type ResumeVersion = {
+  id: string
+  name: string
+  targetRole: string | null
+  language: 'pt-BR' | 'en'
+  structuredContent: Record<string, unknown>
+  version: number
+  isDefault: boolean
+  isActive: boolean
   updatedAt: string
 }
 
@@ -61,6 +255,7 @@ export type ApiApplication = Omit<ApplicationDraft, 'jobUrl' | 'notes'> & {
   userId: string
   jobUrl: string | null
   notes: string | null
+  interviewAt: string | null
   createdAt: string
   updatedAt: string
 }
@@ -72,6 +267,7 @@ type ApiEnvelope<T> = {
 type ApiErrorBody = {
   error?: string
   code?: string
+  data?: unknown
 }
 
 export class ApiError extends Error {
@@ -79,6 +275,7 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code?: string,
+    readonly data?: unknown,
   ) {
     super(message)
   }
@@ -134,6 +331,7 @@ async function request<T>(
       errorBody?.error || 'Não foi possível concluir a operação.',
       response.status,
       errorBody?.code,
+      errorBody?.data,
     )
   }
 
@@ -275,6 +473,9 @@ export async function listAnalyses() {
 export async function createAnalysis(input: {
   role: string
   company: string
+  platform?: string
+  location?: string
+  workModel?: string
   jobUrl: string
   description: string
   language: 'pt-BR' | 'en'
@@ -301,6 +502,303 @@ export async function retryAnalysis(id: string, language: 'pt-BR' | 'en') {
       method: 'POST',
       body: JSON.stringify({ language }),
     },
+    true,
+  )
+  return response.data
+}
+
+export async function listVacancies(filters: {
+  status?: string
+  minimumScore?: number
+} = {}) {
+  const params = new URLSearchParams()
+  if (filters.status) params.set('status', filters.status)
+  if (filters.minimumScore !== undefined) {
+    params.set('minimumScore', String(filters.minimumScore))
+  }
+  const suffix = params.size ? `?${params.toString()}` : ''
+  const response = await request<ApiEnvelope<JobVacancy[]>>(
+    `/vacancies${suffix}`,
+    {},
+    true,
+  )
+  return response.data
+}
+
+export async function removeVacancy(id: string) {
+  await request<null>(`/vacancies/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function listAuditEntries(filters: {
+  actionType?: string
+  status?: string
+  platform?: string
+  dateFrom?: string
+  dateTo?: string
+} = {}) {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(filters)) {
+    if (!value) continue
+    params.set(
+      key,
+      key === 'dateTo' ? `${value}T23:59:59.999` : value,
+    )
+  }
+  const suffix = params.size ? `?${params.toString()}` : ''
+  const response = await request<ApiEnvelope<AuditEntry[]>>(
+    `/audit${suffix}`,
+    {},
+    true,
+  )
+  return response.data
+}
+
+export async function listKnowledgeDocuments() {
+  const response = await request<ApiEnvelope<KnowledgeDocument[]>>('/knowledge/documents', {}, true)
+  return response.data
+}
+
+export async function getKnowledgeDocument(id: string) {
+  const response = await request<ApiEnvelope<KnowledgeDocumentDetail>>(
+    `/knowledge/documents/${id}`,
+    {},
+    true,
+  )
+  return response.data
+}
+
+export async function createKnowledgeDocument(input: {
+  title: string
+  description?: string
+  documentType: string
+  sourceType: string
+  sourceName?: string
+  originalText: string
+  visibility: string
+  confidence: string
+  allowedUses: string[]
+}) {
+  const response = await request<ApiEnvelope<KnowledgeDocument>>(
+    '/knowledge/documents',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function uploadKnowledgePdf(file: File, documentType = 'OTHER') {
+  const formData = new FormData()
+  formData.append('document', file)
+  formData.append('documentType', documentType)
+  const response = await request<ApiEnvelope<KnowledgeDocument>>(
+    '/knowledge/documents/pdf',
+    { method: 'POST', body: formData },
+    true,
+  )
+  return response.data
+}
+
+export async function importProfileKnowledge() {
+  const response = await request<ApiEnvelope<KnowledgeDocument>>(
+    '/knowledge/import-profile',
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function removeKnowledgeDocument(id: string) {
+  await request<null>(`/knowledge/documents/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function updateKnowledgeDocument(
+  id: string,
+  input: {
+    title?: string
+    originalText?: string
+    documentType?: string
+    visibility?: string
+    confidence?: string
+    allowedUses?: string[]
+  },
+) {
+  const response = await request<ApiEnvelope<KnowledgeDocument>>(
+    `/knowledge/documents/${id}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function queryKnowledge(input: {
+  query: string
+  purpose: string
+  language: 'pt-BR' | 'en'
+  jobDescription?: string
+}) {
+  const response = await request<ApiEnvelope<{
+    answer: string
+    sources: Array<{ chunkId: string; title: string; category: string; confidence: string }>
+  }>>('/rag/query', { method: 'POST', body: JSON.stringify(input) }, true)
+  return response.data
+}
+
+export async function listApplicationAnswers() {
+  const response = await request<ApiEnvelope<ApplicationAnswer[]>>('/application-answers', {}, true)
+  return response.data
+}
+
+export async function createApplicationAnswer(input: {
+  originalQuestion: string
+  answerType?: string
+  answerValue: string
+  category: string
+  confidence: string
+  sensitive: boolean
+  allowedAutoSubmit: boolean
+  active?: boolean
+}) {
+  const response = await request<ApiEnvelope<ApplicationAnswer>>(
+    '/application-answers',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function removeApplicationAnswer(id: string) {
+  await request<null>(`/application-answers/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function updateApplicationAnswer(id: string, input: Partial<{
+  originalQuestion: string
+  answerValue: string
+  category: string
+  confidence: string
+  sensitive: boolean
+  allowedAutoSubmit: boolean
+  active: boolean
+}>) {
+  const response = await request<ApiEnvelope<ApplicationAnswer>>(
+    `/application-answers/${id}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function getAutomationSettings() {
+  const response = await request<ApiEnvelope<AutomationSettings>>('/automation/settings', {}, true)
+  return response.data
+}
+
+export async function updateAutomationSettings(input: Partial<AutomationSettings>) {
+  const response = await request<ApiEnvelope<AutomationSettings>>(
+    '/automation/settings',
+    { method: 'PATCH', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function autofillAutomationSettings() {
+  const response = await request<ApiEnvelope<AutomationSettingsAutofillResult>>(
+    '/automation/settings/autofill',
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function searchLocalTestJobs(input: {
+  query?: string
+  roles?: string[]
+  locations?: string[]
+  workModels?: string[]
+  limit?: number
+}) {
+  const response = await request<ApiEnvelope<LocalJobSearchResult>>(
+    '/automation/test/search',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function listAssistedApplications() {
+  const response = await request<ApiEnvelope<AssistedApplication[]>>(
+    '/automation/reviews',
+    {},
+    true,
+  )
+  return response.data
+}
+
+export async function prepareAssistedApplication(vacancyId: string) {
+  const response = await request<ApiEnvelope<AssistedApplication>>(
+    `/automation/vacancies/${vacancyId}/prepare`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function approveAssistedApplication(applicationId: string) {
+  const response = await request<ApiEnvelope<AssistedApplication>>(
+    `/automation/applications/${applicationId}/approve`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function simulateAssistedApplicationSubmission(applicationId: string) {
+  const response = await request<ApiEnvelope<AssistedApplication>>(
+    `/automation/applications/${applicationId}/simulate-submit`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function listResumeVersions() {
+  const response = await request<ApiEnvelope<ResumeVersion[]>>('/resumes', {}, true)
+  return response.data
+}
+
+export async function createResumeVersion(input: {
+  name: string
+  targetRole: string
+  language: 'pt-BR' | 'en'
+  structuredContent: Record<string, unknown>
+  isDefault: boolean
+}) {
+  const response = await request<ApiEnvelope<ResumeVersion>>(
+    '/resumes',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function removeResumeVersion(id: string) {
+  await request<null>(`/resumes/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function updateResumeVersion(
+  id: string,
+  input: Partial<{
+    name: string
+    targetRole: string
+    language: 'pt-BR' | 'en'
+    structuredContent: Record<string, unknown>
+    isDefault: boolean
+    isActive: boolean
+  }>,
+) {
+  const response = await request<ApiEnvelope<ResumeVersion>>(
+    `/resumes/${id}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
     true,
   )
   return response.data

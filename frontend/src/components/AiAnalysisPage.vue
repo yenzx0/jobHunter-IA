@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ApiError,
   createAnalysis,
@@ -9,8 +10,10 @@ import {
   type VacancyAnalysis,
   type VacancyAnalysisResult,
 } from '@/services/api'
+import { compatibilityLabel as getCompatibilityLabel } from '@/utils/compatibility'
 
 const props = defineProps<{ locale: 'pt-BR' | 'en' }>()
+const route = useRoute()
 const analyses = ref<VacancyAnalysis[]>([])
 const expandedAnalysisId = ref<string | null>(null)
 const isLoading = ref(true)
@@ -20,6 +23,9 @@ const errorMessage = ref('')
 const form = reactive({
   role: '',
   company: '',
+  platform: '',
+  location: '',
+  workModel: '',
   jobUrl: '',
   description: '',
 })
@@ -29,9 +35,67 @@ function tr(portuguese: string, english: string) {
 }
 
 function apiError(error: unknown) {
-  return error instanceof ApiError
-    ? error.message
-    : tr('Não foi possível concluir a operação.', 'Could not complete the operation.')
+  if (error instanceof ApiError) {
+    const geminiMessages: Record<string, string> = {
+      GEMINI_CONFIGURATION_ERROR: tr(
+        'A chave do Gemini não está configurada.',
+        'The Gemini key is not configured.',
+      ),
+      GEMINI_AUTHENTICATION_ERROR: tr(
+        'Não foi possível conectar ao Gemini.',
+        'Could not connect to Gemini.',
+      ),
+      GEMINI_MODEL_NOT_FOUND: tr(
+        'O modelo Gemini configurado não foi encontrado.',
+        'The configured Gemini model was not found.',
+      ),
+      GEMINI_RATE_LIMIT: tr(
+        'O limite de requisições do Gemini foi atingido.',
+        'The Gemini request limit has been reached.',
+      ),
+      GEMINI_QUOTA_EXCEEDED: tr(
+        'A cota da API do Gemini foi atingida.',
+        'The Gemini API quota has been reached.',
+      ),
+      GEMINI_TIMEOUT: tr(
+        'A análise demorou mais que o esperado.',
+        'The analysis took longer than expected.',
+      ),
+      GEMINI_INVALID_RESPONSE: tr(
+        'O Gemini retornou uma resposta inválida.',
+        'Gemini returned an invalid response.',
+      ),
+      GEMINI_EMPTY_RESPONSE: tr(
+        'O Gemini não retornou conteúdo para a análise.',
+        'Gemini returned no content for the analysis.',
+      ),
+      GEMINI_SAFETY_BLOCKED: tr(
+        'A resposta foi bloqueada pelos filtros de segurança.',
+        'The response was blocked by safety filters.',
+      ),
+      GEMINI_UNAVAILABLE: tr(
+        'Não foi possível concluir a análise neste momento.',
+        'The analysis could not be completed at this time.',
+      ),
+    }
+    return (error.code && geminiMessages[error.code]) || error.message
+  }
+
+  return tr('Não foi possível concluir a operação.', 'Could not complete the operation.')
+}
+
+function failedAnalysisFrom(error: unknown) {
+  if (!(error instanceof ApiError) || typeof error.data !== 'object' || error.data === null) {
+    return null
+  }
+
+  const candidate = error.data as Partial<VacancyAnalysis>
+  return typeof candidate.id === 'string'
+    && typeof candidate.role === 'string'
+    && typeof candidate.company === 'string'
+    && candidate.status === 'FAILED'
+    ? candidate as VacancyAnalysis
+    : null
 }
 
 function formatDate(value: string) {
@@ -51,13 +115,19 @@ function statusLabel(status: VacancyAnalysis['status']) {
   return labels[status]
 }
 
-function verdictLabel(verdict: VacancyAnalysisResult['verdict']) {
+function compatibilityLabel(level: VacancyAnalysisResult['compatibilityLevel']) {
+  return getCompatibilityLabel(level, props.locale)
+}
+
+function scoreCriterionLabel(criterion: keyof VacancyAnalysisResult['scoreBreakdown']) {
   const labels = {
-    LOW: tr('Baixa compatibilidade', 'Low match'),
-    MEDIUM: tr('Compatibilidade média', 'Medium match'),
-    HIGH: tr('Alta compatibilidade', 'High match'),
+    technicalSkills: tr('Habilidades técnicas', 'Technical skills'),
+    experience: tr('Experiência', 'Experience'),
+    education: tr('Formação e cursos', 'Education and courses'),
+    locationAndWorkModel: tr('Local e modalidade', 'Location and work model'),
+    additionalRequirements: tr('Requisitos adicionais', 'Additional requirements'),
   }
-  return labels[verdict]
+  return labels[criterion]
 }
 
 function toggleResult(id: string) {
@@ -91,9 +161,16 @@ async function submitAnalysis() {
     }
     form.role = ''
     form.company = ''
+    form.platform = ''
+    form.location = ''
+    form.workModel = ''
     form.jobUrl = ''
     form.description = ''
   } catch (error) {
+    const failedAnalysis = failedAnalysisFrom(error)
+    if (failedAnalysis && !analyses.value.some(({ id }) => id === failedAnalysis.id)) {
+      analyses.value.unshift(failedAnalysis)
+    }
     errorMessage.value = apiError(error)
   } finally {
     isSubmitting.value = false
@@ -120,13 +197,38 @@ async function retryExistingAnalysis(id: string) {
     analyses.value = analyses.value.map((analysis) => analysis.id === id ? updated : analysis)
     if (updated.status === 'COMPLETED') expandedAnalysisId.value = updated.id
   } catch (error) {
+    const failedAnalysis = failedAnalysisFrom(error)
+    if (failedAnalysis) {
+      analyses.value = analyses.value.map((analysis) =>
+        analysis.id === id ? failedAnalysis : analysis,
+      )
+    }
     errorMessage.value = apiError(error)
   } finally {
     retryingAnalysisId.value = null
   }
 }
 
-onMounted(loadAnalyses)
+function fillFromRoute() {
+  const fields = [
+    'role',
+    'company',
+    'platform',
+    'location',
+    'workModel',
+    'jobUrl',
+    'description',
+  ] as const
+  for (const field of fields) {
+    const value = route.query[field]
+    if (typeof value === 'string') form[field] = value
+  }
+}
+
+onMounted(() => {
+  fillFromRoute()
+  void loadAnalyses()
+})
 </script>
 
 <template>
@@ -158,6 +260,23 @@ onMounted(loadAnalyses)
             <span>{{ tr('Empresa', 'Company') }} <b>*</b></span>
             <input v-model.trim="form.company" type="text" maxlength="120" required />
           </label>
+          <label class="form-field">
+            <span>{{ tr('Plataforma', 'Platform') }}</span>
+            <input v-model.trim="form.platform" type="text" maxlength="80" :placeholder="tr('Ex.: LinkedIn, site da empresa', 'E.g. LinkedIn, company website')" />
+          </label>
+          <label class="form-field">
+            <span>{{ tr('Localização', 'Location') }}</span>
+            <input v-model.trim="form.location" type="text" maxlength="160" />
+          </label>
+          <label class="form-field">
+            <span>{{ tr('Modalidade', 'Work model') }}</span>
+            <select v-model="form.workModel">
+              <option value="">{{ tr('Não informada', 'Not provided') }}</option>
+              <option value="Remoto">{{ tr('Remoto', 'Remote') }}</option>
+              <option value="Híbrido">{{ tr('Híbrido', 'Hybrid') }}</option>
+              <option value="Presencial">{{ tr('Presencial', 'On-site') }}</option>
+            </select>
+          </label>
           <label class="form-field form-field-full">
             <span>{{ tr('Link da vaga', 'Job link') }}</span>
             <input v-model.trim="form.jobUrl" type="url" maxlength="2048" placeholder="https://..." />
@@ -178,7 +297,7 @@ onMounted(loadAnalyses)
 
         <p class="ai-consent">
           <span aria-hidden="true">◎</span>
-          {{ tr('Ao solicitar, seu perfil profissional e seu currículo serão enviados à OpenAI para esta análise. Revise as sugestões antes de usá-las.', 'When requested, your professional profile and resume will be sent to OpenAI for this analysis. Review suggestions before using them.') }}
+          {{ tr('Ao solicitar, os dados profissionais necessários e seu currículo serão enviados ao Gemini para esta análise. Revise as sugestões antes de usá-las.', 'When requested, the necessary professional data and your resume will be sent to Gemini for this analysis. Review suggestions before using them.') }}
         </p>
         <p v-if="errorMessage" class="auth-error" role="alert">{{ errorMessage }}</p>
         <button class="primary-button" type="submit" :disabled="isSubmitting">
@@ -189,8 +308,8 @@ onMounted(loadAnalyses)
       <aside class="content-card ai-status-card">
         <span class="ai-status-icon" aria-hidden="true">◉</span>
         <p class="eyebrow">{{ tr('STATUS DA IA', 'AI STATUS') }}</p>
-        <h2>{{ tr('Integração configurada', 'Integration configured') }}</h2>
-        <p>{{ tr('A análise é executada somente quando você aperta o botão e depende dos créditos disponíveis na conta da API.', 'Analysis runs only when you press the button and depends on available API account credits.') }}</p>
+        <h2>{{ tr('Gemini configurado', 'Gemini configured') }}</h2>
+        <p>{{ tr('A análise é executada somente quando você aperta o botão e depende da disponibilidade e da cota da API do Gemini.', 'Analysis runs only when you press the button and depends on Gemini API availability and quota.') }}</p>
         <ul>
           <li>{{ tr('Comparação com o currículo', 'Resume comparison') }}</li>
           <li>{{ tr('Pontos fortes e lacunas', 'Strengths and gaps') }}</li>
@@ -265,16 +384,24 @@ onMounted(loadAnalyses)
           >
             <header class="analysis-result-header">
               <div class="match-score">
-                <strong>{{ analysis.result.matchScore }}</strong>
-                <span>/100</span>
+                <strong>{{ analysis.result.compatibilityScore }}</strong>
+                <span>%</span>
               </div>
               <div>
-                <p class="eyebrow">{{ verdictLabel(analysis.result.verdict) }}</p>
-                <h3>{{ tr('Compatibilidade estimada', 'Estimated match') }}</h3>
+                <p class="eyebrow">{{ compatibilityLabel(analysis.result.compatibilityLevel) }}</p>
+                <h3>{{ analysis.result.recommended ? tr('Recomendada para sua revisão', 'Recommended for your review') : tr('Abaixo do limite de recomendação', 'Below the recommendation threshold') }}</h3>
               </div>
             </header>
 
             <p class="analysis-summary">{{ analysis.result.summary }}</p>
+
+            <div class="score-breakdown">
+              <div v-for="(score, criterion) in analysis.result.scoreBreakdown" :key="criterion">
+                <span>{{ scoreCriterionLabel(criterion) }}</span>
+                <strong>{{ score }}%</strong>
+                <i><b :style="{ width: `${score}%` }"></b></i>
+              </div>
+            </div>
 
             <div class="analysis-result-grid">
               <div class="analysis-result-block result-strengths">
@@ -284,15 +411,15 @@ onMounted(loadAnalyses)
                 </ul>
               </div>
               <div class="analysis-result-block result-gaps">
-                <h4>{{ tr('Lacunas', 'Gaps') }}</h4>
+                <h4>{{ tr('Requisitos ausentes', 'Missing requirements') }}</h4>
                 <ul>
-                  <li v-for="item in analysis.result.gaps" :key="item">{{ item }}</li>
+                  <li v-for="item in analysis.result.missingRequirements" :key="item">{{ item }}</li>
                 </ul>
               </div>
               <div class="analysis-result-block">
-                <h4>{{ tr('Próximos passos', 'Next steps') }}</h4>
+                <h4>{{ tr('Habilidades correspondentes', 'Matched skills') }}</h4>
                 <ul>
-                  <li v-for="item in analysis.result.recommendations" :key="item">{{ item }}</li>
+                  <li v-for="item in analysis.result.matchedSkills" :key="item">{{ item }}</li>
                 </ul>
               </div>
               <div class="analysis-result-block">
@@ -303,17 +430,18 @@ onMounted(loadAnalyses)
               </div>
             </div>
 
-            <div v-if="analysis.result.missingInformation.length" class="analysis-missing">
-              <strong>{{ tr('Informações que faltaram:', 'Missing information:') }}</strong>
-              {{ analysis.result.missingInformation.join(' · ') }}
+            <div v-if="analysis.result.risks.length" class="analysis-missing">
+              <strong>{{ tr('Riscos e pontos de atenção:', 'Risks and attention points:') }}</strong>
+              {{ analysis.result.risks.join(' · ') }}
             </div>
 
             <div class="application-message">
               <p class="eyebrow">{{ tr('MENSAGEM PARA REVISAR', 'MESSAGE TO REVIEW') }}</p>
               <p>{{ analysis.result.applicationMessage }}</p>
             </div>
-
-            <small class="confidence-note">{{ analysis.result.confidenceNote }}</small>
+            <small class="confidence-note">
+              {{ tr('Score calculado pelo backend com os pesos 40/25/15/10/10. Revise toda sugestão antes de usar.', 'Score calculated by the backend using 40/25/15/10/10 weights. Review every suggestion before use.') }}
+            </small>
           </section>
         </article>
       </div>

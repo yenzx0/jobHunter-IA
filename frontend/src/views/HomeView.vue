@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import AiAnalysisPage from '@/components/AiAnalysisPage.vue'
+import AiHubPage from '@/components/AiHubPage.vue'
 import ApplicationForm from '@/components/ApplicationForm.vue'
+import ProfileKnowledgeCard from '@/components/ProfileKnowledgeCard.vue'
 import ResumeCard from '@/components/ResumeCard.vue'
+import SiteTour from '@/components/SiteTour.vue'
 import {
   calculateStoredAge,
   formatBirthDateInput,
   formatStoredBirthDate,
   isAllowedBirthDate,
 } from '@/utils/birth-date'
+import { formatDashboardDate } from '@/utils/dashboard-date'
+import {
+  buildWeeklyActivity,
+  findNextInterview,
+  PREPARATION_TASK_IDS,
+  preparationProgress,
+} from '@/utils/dashboard-metrics'
 import {
   ApiError,
   clearAuthToken,
@@ -22,11 +31,21 @@ import {
   type ApiApplication,
   type AuthUser,
 } from '@/services/api'
-import type { Application, ApplicationDraft, ApplicationStatus } from '@/types/application'
+import type {
+  Application,
+  ApplicationDraft,
+  ApplicationStatus,
+  PreparationTaskId,
+} from '@/types/application'
 
 type Locale = 'pt-BR' | 'en'
 type Theme = 'light' | 'dark'
-type DashboardPage = 'home' | 'applications' | 'saved-jobs' | 'profile' | 'ai-analysis'
+type DashboardPage =
+  | 'home'
+  | 'applications'
+  | 'saved-jobs'
+  | 'profile'
+  | 'ai-hub'
 
 const router = useRouter()
 const route = useRoute()
@@ -40,10 +59,11 @@ const profileError = ref('')
 const loadError = ref('')
 const query = ref('')
 const activeFilter = ref<'Todas' | ApplicationStatus>('Todas')
-const showNotice = ref(false)
 const showApplicationForm = ref(false)
 const showSuccessToast = ref(false)
 const editingApplication = ref<Application | null>(null)
+const preparationApplication = ref<Application | null>(null)
+const isSavingPreparation = ref(false)
 const activeActionsId = ref<string | null>(null)
 const pendingDelete = ref<Application | null>(null)
 const toastTitle = ref('')
@@ -51,6 +71,7 @@ const toastMessage = ref('')
 const locale = ref<Locale>((localStorage.getItem('jobhunter-locale') as Locale) || 'pt-BR')
 const theme = ref<Theme>((localStorage.getItem('jobhunter-theme') as Theme) || 'light')
 const isThemeChanging = ref(false)
+const showSiteTour = ref(false)
 const profileForm = reactive({
   name: '',
   birthDate: '',
@@ -64,10 +85,12 @@ const profileForm = reactive({
   githubUrl: '',
 })
 let themeAnimationTimer: number | undefined
+const siteTourStorageKey = 'jobhunter-site-tour-v1'
 
-const userName = computed(() => currentUser.value?.name || 'Murilo')
+const userName = computed(() => currentUser.value?.name || tr('Pessoa candidata', 'Candidate'))
 const firstName = computed(() => userName.value.split(/\s+/)[0] || userName.value)
 const userInitials = computed(() => createInitials(userName.value) || 'JH')
+const dashboardDate = computed(() => formatDashboardDate(new Date(), locale.value))
 const appliedCount = computed(
   () => applications.value.filter((application) => application.status === 'Candidatado').length,
 )
@@ -79,7 +102,12 @@ const savedCount = computed(
 )
 const activePage = computed<DashboardPage>(() => {
   const routeName = String(route.name)
-  return ['applications', 'saved-jobs', 'profile', 'ai-analysis'].includes(routeName)
+  return [
+    'applications',
+    'saved-jobs',
+    'profile',
+    'ai-hub',
+  ].includes(routeName)
     ? (routeName as DashboardPage)
     : 'home'
 })
@@ -109,6 +137,73 @@ const applicationsPageEyebrow = computed(() => {
   if (activePage.value === 'applications') return tr('SEU FUNIL', 'YOUR PIPELINE')
   return tr('SEU CAMINHO', 'YOUR JOURNEY')
 })
+const nextInterview = computed(() => findNextInterview(applications.value))
+const nextInterviewProgress = computed(() =>
+  preparationProgress(nextInterview.value?.preparation ?? []),
+)
+const weeklyActivity = computed(() => buildWeeklyActivity(applications.value))
+const weeklyHeading = computed(() =>
+  weeklyActivity.value.totalEvents > 0
+    ? tr('Uma semana consistente', 'A consistent week')
+    : tr('Sua semana começa aqui', 'Your week starts here'),
+)
+const weeklySummary = computed(() => {
+  const advanced = weeklyActivity.value.advancedCount
+  const saved = weeklyActivity.value.savedCount
+  if (locale.value === 'en') {
+    return `You moved forward with ${advanced} ${advanced === 1 ? 'opportunity' : 'opportunities'} and saved ${saved} to review.`
+  }
+  return `Você avançou em ${advanced} ${advanced === 1 ? 'oportunidade' : 'oportunidades'} e salvou ${saved} para analisar.`
+})
+const preparationTasks = computed<Array<{
+  id: PreparationTaskId
+  title: string
+  description: string
+}>>(() => [
+  {
+    id: 'RESEARCH_COMPANY',
+    title: tr('Pesquisar a empresa', 'Research the company'),
+    description: tr(
+      'Revise o produto, os valores e as notícias recentes.',
+      'Review its product, values, and recent news.',
+    ),
+  },
+  {
+    id: 'REVIEW_JOB',
+    title: tr('Revisar a vaga', 'Review the job'),
+    description: tr(
+      'Separe os requisitos que combinam com sua experiência.',
+      'Highlight the requirements that match your experience.',
+    ),
+  },
+  {
+    id: 'PREPARE_INTRO',
+    title: tr('Preparar apresentação', 'Prepare your introduction'),
+    description: tr(
+      'Pratique um resumo verdadeiro da sua trajetória.',
+      'Practice an honest summary of your background.',
+    ),
+  },
+  {
+    id: 'PREPARE_QUESTIONS',
+    title: tr('Preparar perguntas', 'Prepare questions'),
+    description: tr(
+      'Anote o que deseja entender sobre a vaga e a equipe.',
+      'Write down what you want to learn about the role and team.',
+    ),
+  },
+  {
+    id: 'CHECK_EQUIPMENT',
+    title: tr('Testar equipamentos', 'Check your equipment'),
+    description: tr(
+      'Confira câmera, microfone, internet e local da conversa.',
+      'Check camera, microphone, internet, and meeting location.',
+    ),
+  },
+])
+const activePreparationProgress = computed(() =>
+  preparationProgress(preparationApplication.value?.preparation ?? []),
+)
 
 function tr(portuguese: string, english: string) {
   return locale.value === 'pt-BR' ? portuguese : english
@@ -182,6 +277,10 @@ function normalizeApplication(application: ApiApplication): Application {
     status: application.status,
     jobUrl: application.jobUrl || '',
     notes: application.notes || '',
+    interviewAt: application.interviewAt,
+    preparation: application.preparation,
+    createdAt: application.createdAt,
+    updatedAt: application.updatedAt,
     initials: createInitials(application.company),
     updated: formatUpdated(application.updatedAt),
   }
@@ -205,10 +304,6 @@ const filteredApplications = computed(() => {
   })
 })
 
-function openDemoNotice() {
-  showNotice.value = true
-}
-
 function createInitials(company: string) {
   return company
     .split(/\s+/)
@@ -216,6 +311,92 @@ function createInitials(company: string) {
     .slice(0, 2)
     .map((word) => word[0]?.toLocaleUpperCase('pt-BR'))
     .join('')
+}
+
+function formatInterviewDate(value: string | null) {
+  if (!value) return tr('Horário a confirmar', 'Time to be confirmed')
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return tr('Horário a confirmar', 'Time to be confirmed')
+  }
+
+  return new Intl.DateTimeFormat(locale.value, {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
+function interviewDay(value: string | null) {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : new Intl.DateTimeFormat(locale.value, { day: '2-digit' }).format(date)
+}
+
+function formatActivityTitle(date: Date, eventCount: number) {
+  const formattedDate = new Intl.DateTimeFormat(locale.value, {
+    weekday: 'short',
+    day: '2-digit',
+  }).format(date)
+  return `${formattedDate}: ${eventCount} ${
+    eventCount === 1 ? tr('movimento', 'event') : tr('movimentos', 'events')
+  }`
+}
+
+function toApplicationDraft(application: Application): ApplicationDraft {
+  return {
+    company: application.company,
+    role: application.role,
+    location: application.location,
+    mode: application.mode,
+    status: application.status,
+    jobUrl: application.jobUrl,
+    notes: application.notes,
+    interviewAt: application.interviewAt,
+    preparation: application.preparation,
+  }
+}
+
+function openInterviewPreparation() {
+  if (!nextInterview.value) {
+    openNewApplication()
+    return
+  }
+  preparationApplication.value = nextInterview.value
+}
+
+async function togglePreparationTask(taskId: PreparationTaskId) {
+  const application = preparationApplication.value
+  if (!application || isSavingPreparation.value) return
+
+  const completed = new Set(application.preparation)
+  if (completed.has(taskId)) completed.delete(taskId)
+  else completed.add(taskId)
+  const preparation = PREPARATION_TASK_IDS.filter((task) => completed.has(task))
+
+  isSavingPreparation.value = true
+  try {
+    const saved = await updateApplication(application.id, {
+      ...toApplicationDraft(application),
+      preparation,
+    })
+    const normalized = normalizeApplication(saved)
+    applications.value = applications.value.map((item) =>
+      item.id === normalized.id ? normalized : item,
+    )
+    preparationApplication.value = normalized
+  } catch (error) {
+    showToast(
+      tr('Não foi possível salvar a preparação.', 'Could not save preparation.'),
+      apiErrorMessage(error),
+    )
+  } finally {
+    isSavingPreparation.value = false
+  }
 }
 
 async function saveApplication(draft: ApplicationDraft) {
@@ -404,8 +585,25 @@ async function logout() {
   await router.replace('/entrar')
 }
 
+function startSiteTour() {
+  showSiteTour.value = true
+}
+
+function closeSiteTour() {
+  localStorage.setItem(siteTourStorageKey, 'completed')
+  showSiteTour.value = false
+}
+
 function handleUnauthorized() {
   router.replace('/entrar')
+}
+
+async function handleProfileAutofilled() {
+  try {
+    currentUser.value = await getCurrentUser()
+  } catch {
+    // O próximo carregamento normal da página tentará buscar o perfil novamente.
+  }
 }
 
 function toggleTheme() {
@@ -430,9 +628,16 @@ function toggleLocale() {
 
 document.documentElement.lang = locale.value
 window.addEventListener('jobhunter:unauthorized', handleUnauthorized)
-onMounted(loadDashboard)
+window.addEventListener('jobhunter:profile-autofilled', handleProfileAutofilled)
+onMounted(async () => {
+  await loadDashboard()
+  if (!localStorage.getItem(siteTourStorageKey)) {
+    showSiteTour.value = true
+  }
+})
 onBeforeUnmount(() => {
   window.removeEventListener('jobhunter:unauthorized', handleUnauthorized)
+  window.removeEventListener('jobhunter:profile-autofilled', handleProfileAutofilled)
 })
 </script>
 
@@ -454,26 +659,34 @@ onBeforeUnmount(() => {
       </RouterLink>
 
       <nav class="main-nav">
-        <RouterLink class="nav-link" to="/">
+        <RouterLink class="nav-link" to="/" data-tour="overview">
           <span aria-hidden="true">⌂</span> {{ tr('Visão geral', 'Overview') }}
         </RouterLink>
-        <RouterLink class="nav-link" to="/candidaturas">
+        <RouterLink class="nav-link" to="/candidaturas" data-tour="applications">
           <span aria-hidden="true">▣</span> {{ tr('Candidaturas', 'Applications') }}
           <b>{{ applications.length }}</b>
         </RouterLink>
-        <RouterLink class="nav-link" to="/vagas-salvas">
+        <RouterLink class="nav-link" to="/vagas-salvas" data-tour="saved-jobs">
           <span aria-hidden="true">☆</span> {{ tr('Vagas salvas', 'Saved jobs') }}
           <b v-if="savedCount">{{ savedCount }}</b>
         </RouterLink>
-        <RouterLink class="nav-link" to="/analise-ia">
-          <span aria-hidden="true">✦</span> {{ tr('Análise IA', 'AI analysis') }}
+        <RouterLink class="nav-link nav-link-ai" to="/central-ia" data-tour="ai-hub">
+          <span aria-hidden="true">✦</span> {{ tr('Central IA', 'AI Hub') }}
+          <b>7</b>
         </RouterLink>
-        <RouterLink class="nav-link" to="/perfil">
+        <RouterLink class="nav-link" to="/perfil" data-tour="profile">
           <span aria-hidden="true">♙</span> {{ tr('Meu perfil', 'My profile') }}
         </RouterLink>
       </nav>
 
       <div class="sidebar-bottom">
+        <button class="tour-replay-button" type="button" @click="startSiteTour">
+          <span aria-hidden="true">?</span>
+          <span>
+            <strong>{{ tr('Como usar o site', 'How to use the site') }}</strong>
+            <small>{{ tr('Ver o tutorial novamente', 'Replay the tutorial') }}</small>
+          </span>
+        </button>
         <div class="support-card">
           <span class="support-spark" aria-hidden="true">✦</span>
           <strong>{{ tr('Você não está sozinho.', 'You are not alone.') }}</strong>
@@ -495,6 +708,15 @@ onBeforeUnmount(() => {
         </RouterLink>
         <div class="top-actions">
           <button
+            class="preference-button help-button"
+            type="button"
+            :aria-label="tr('Explicar como usar o site', 'Explain how to use the site')"
+            :title="tr('Como usar o site', 'How to use the site')"
+            @click="startSiteTour"
+          >
+            <span aria-hidden="true">?</span>
+          </button>
+          <button
             class="preference-button"
             type="button"
             :aria-label="tr('Mudar idioma para inglês', 'Switch language to Portuguese')"
@@ -511,12 +733,14 @@ onBeforeUnmount(() => {
             <span aria-hidden="true">{{ theme === 'light' ? '☾' : '☀' }}</span>
           </button>
           <button
-            v-if="!['profile', 'ai-analysis'].includes(activePage)"
-            class="primary-button"
+            v-if="['home', 'applications', 'saved-jobs'].includes(activePage)"
+            class="primary-button new-application-button"
             type="button"
+            :aria-label="tr('Nova candidatura', 'New application')"
             @click="openNewApplication"
           >
-            <span aria-hidden="true">＋</span> {{ tr('Nova candidatura', 'New application') }}
+            <span aria-hidden="true">＋</span>
+            <span class="button-label">{{ tr('Nova candidatura', 'New application') }}</span>
           </button>
         </div>
       </header>
@@ -534,7 +758,7 @@ onBeforeUnmount(() => {
           <span class="mobile-tab-icon" aria-hidden="true">☆</span>
           <span>{{ tr('Salvas', 'Saved') }}</span>
         </RouterLink>
-        <RouterLink to="/analise-ia">
+        <RouterLink to="/central-ia">
           <span class="mobile-tab-icon" aria-hidden="true">✦</span>
           <span>IA</span>
         </RouterLink>
@@ -544,21 +768,28 @@ onBeforeUnmount(() => {
         </RouterLink>
       </nav>
 
-      <AiAnalysisPage v-if="activePage === 'ai-analysis'" :locale="locale" />
+      <div :key="activePage" class="dashboard-page-content">
+      <AiHubPage v-if="activePage === 'ai-hub'" :locale="locale" />
 
       <section v-if="activePage === 'home'" class="welcome">
         <div>
-          <p class="eyebrow">{{ tr('DOMINGO, 26 DE JULHO', 'SUNDAY, JULY 26') }}</p>
+          <p class="eyebrow">{{ dashboardDate }}</p>
           <h1>{{ tr(`Olá, ${firstName}.`, `Hello, ${firstName}.`) }} <span>{{ tr('Vamos em frente?', 'Shall we move forward?') }}</span></h1>
           <p>{{ tr('Organizamos o caminho para você focar no que realmente importa.', 'We organize the path so you can focus on what really matters.') }}</p>
         </div>
         <div class="ghost-orbit" aria-hidden="true">
+          <span class="hunter-bubble">{{ tr('Vamos caçar boas vagas!', 'Let’s hunt great jobs!') }}</span>
+          <span class="hunter-spark spark-one">✦</span>
+          <span class="hunter-spark spark-two">·</span>
+          <span class="hunter-spark spark-three">✦</span>
           <span class="orbit-dot one"></span>
           <span class="orbit-dot two"></span>
           <div class="friendly-ghost">
             <span class="ghost-eye"></span>
             <span class="ghost-eye"></span>
             <span class="ghost-smile"></span>
+            <span class="ghost-arm left"></span>
+            <span class="ghost-arm right"></span>
           </div>
         </div>
       </section>
@@ -614,7 +845,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section
-        v-if="!['profile', 'ai-analysis'].includes(activePage)"
+        v-if="['home', 'applications', 'saved-jobs'].includes(activePage)"
         id="candidaturas"
         class="content-card applications-card"
         :class="{ 'applications-page-card': activePage !== 'home' }"
@@ -738,32 +969,87 @@ onBeforeUnmount(() => {
           <div class="section-heading">
             <div>
               <p class="eyebrow">{{ tr('PRÓXIMO PASSO', 'NEXT STEP') }}</p>
-              <h2>{{ tr('Prepare-se para a entrevista', 'Get ready for the interview') }}</h2>
+              <h2>
+                {{
+                  nextInterview
+                    ? tr('Prepare-se para a entrevista', 'Get ready for the interview')
+                    : tr('Nenhuma entrevista agendada', 'No interview scheduled')
+                }}
+              </h2>
             </div>
-            <span class="calendar-icon" aria-hidden="true">27</span>
+            <span class="calendar-icon" aria-hidden="true">
+              {{ interviewDay(nextInterview?.interviewAt ?? null) }}
+            </span>
           </div>
-          <div class="interview-company">
-            <div class="company-logo">NL</div>
-            <div><strong>Nuvem Labs</strong><span>{{ tr('Frontend Júnior', 'Junior Frontend') }} · 14:30</span></div>
+          <div v-if="nextInterview" class="interview-company">
+            <div class="company-logo">{{ nextInterview.initials }}</div>
+            <div>
+              <strong>{{ nextInterview.company }}</strong>
+              <span>
+                {{ nextInterview.role }} · {{ formatInterviewDate(nextInterview.interviewAt) }}
+              </span>
+            </div>
           </div>
-          <div class="progress-line"><span></span></div>
-          <p>{{ tr('Falta pouco. Revise suas anotações e respire — você está preparado.', 'Almost there. Review your notes and breathe — you are prepared.') }}</p>
-          <button type="button" @click="openDemoNotice">{{ tr('Ver preparação', 'View preparation') }} <span>→</span></button>
+          <div v-else class="interview-empty">
+            <span aria-hidden="true">◇</span>
+            <p>
+              {{
+                tr(
+                  'Mude uma candidatura para “Entrevista” e informe a data para acompanhar a preparação aqui.',
+                  'Move an application to “Interview” and add its date to track your preparation here.',
+                )
+              }}
+            </p>
+          </div>
+          <template v-if="nextInterview">
+            <div
+              class="progress-line"
+              role="progressbar"
+              :aria-label="tr('Progresso da preparação', 'Preparation progress')"
+              :aria-valuenow="nextInterviewProgress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <span :style="{ width: `${nextInterviewProgress}%` }"></span>
+            </div>
+            <p>
+              {{
+                tr(
+                  `${nextInterview.preparation.length} de ${PREPARATION_TASK_IDS.length} etapas concluídas. Continue no seu ritmo.`,
+                  `${nextInterview.preparation.length} of ${PREPARATION_TASK_IDS.length} steps completed. Keep going at your pace.`,
+                )
+              }}
+            </p>
+          </template>
+          <button type="button" @click="openInterviewPreparation">
+            {{
+              nextInterview
+                ? tr('Ver preparação', 'View preparation')
+                : tr('Registrar entrevista', 'Add interview')
+            }}
+            <span>→</span>
+          </button>
         </article>
 
         <article class="content-card weekly-note">
           <span class="note-icon" aria-hidden="true">✦</span>
           <div>
             <p class="eyebrow">{{ tr('SEU RITMO', 'YOUR PACE') }}</p>
-            <h2>{{ tr('Uma semana consistente', 'A consistent week') }}</h2>
-            <p>{{ tr('Você avançou em', 'You moved forward with') }} <strong>{{ tr('3 oportunidades', '3 opportunities') }}</strong> {{ tr('e salvou outras 2 para analisar.', 'and saved 2 more to review.') }}</p>
+            <h2>{{ weeklyHeading }}</h2>
+            <p>{{ weeklySummary }}</p>
             <small>{{ tr('Constância vale mais que pressa.', 'Consistency matters more than speed.') }}</small>
           </div>
-          <div class="mini-chart" :aria-label="tr('Atividade crescente na semana', 'Growing activity this week')">
-            <span style="height: 28%"></span><span style="height: 46%"></span>
-            <span style="height: 38%"></span><span style="height: 72%"></span>
-            <span style="height: 58%"></span><span style="height: 88%"></span>
-            <span class="today" style="height: 100%"></span>
+          <div
+            class="mini-chart"
+            :aria-label="tr('Atividade dos últimos sete dias', 'Activity over the last seven days')"
+          >
+            <span
+              v-for="day in weeklyActivity.days"
+              :key="day.date.toISOString()"
+              :class="{ today: day.isToday }"
+              :style="{ height: `${day.height}%` }"
+              :title="formatActivityTitle(day.date, day.eventCount)"
+            ></span>
           </div>
         </article>
       </section>
@@ -800,7 +1086,10 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="!isLoadingApplications && !loadError" class="profile-grid">
-          <article class="content-card profile-details">
+          <article
+            class="content-card profile-details"
+            :class="{ 'is-editing': isEditingProfile }"
+          >
             <div class="section-heading">
               <div>
                 <p class="eyebrow">{{ tr('DADOS PESSOAIS', 'PERSONAL DETAILS') }}</p>
@@ -986,6 +1275,14 @@ onBeforeUnmount(() => {
                 <p class="eyebrow">{{ tr('PERFIL PROFISSIONAL', 'PROFESSIONAL PROFILE') }}</p>
                 <h2>{{ currentUser?.desiredRole || tr('Complete seus objetivos', 'Complete your goals') }}</h2>
               </div>
+              <button
+                class="secondary-button profile-edit-button"
+                type="button"
+                @click="openProfileEditor"
+              >
+                <span aria-hidden="true">✎</span>
+                {{ tr('Editar perfil profissional', 'Edit professional profile') }}
+              </button>
             </div>
 
             <p class="professional-bio">
@@ -1030,18 +1327,26 @@ onBeforeUnmount(() => {
             <p>{{ tr('Cada registro conta uma parte da sua trajetória.', 'Every record tells part of your journey.') }}</p>
           </article>
 
+          <ProfileKnowledgeCard :locale="locale" />
+
           <article class="content-card account-actions">
             <div>
               <p class="eyebrow">{{ tr('SESSÃO', 'SESSION') }}</p>
               <h2>{{ tr('Controle da conta', 'Account controls') }}</h2>
               <p>{{ tr('Encerre o acesso neste navegador quando terminar.', 'Sign out on this browser when you are done.') }}</p>
             </div>
-            <button class="danger-button" type="button" @click="logout">
-              {{ tr('Sair da minha conta', 'Sign out of my account') }}
-            </button>
+            <div class="account-action-buttons">
+              <RouterLink class="secondary-button" to="/central-ia?section=audit">
+                {{ tr('Ver auditoria', 'View audit') }}
+              </RouterLink>
+              <button class="danger-button" type="button" @click="logout">
+                {{ tr('Sair da minha conta', 'Sign out of my account') }}
+              </button>
+            </div>
           </article>
         </div>
       </section>
+      </div>
 
       <footer>JobHunter AI · {{ tr('Seu caminho, no seu ritmo.', 'Your journey, at your pace.') }}</footer>
     </main>
@@ -1087,17 +1392,88 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <div v-if="showNotice" class="modal-backdrop" @click.self="showNotice = false">
-      <section class="demo-modal" role="dialog" aria-modal="true" aria-labelledby="demo-title">
-        <button type="button" :aria-label="tr('Fechar', 'Close')" @click="showNotice = false">×</button>
-        <span class="modal-ghost" aria-hidden="true">✦</span>
-        <p class="eyebrow">{{ tr('PRIMEIRA VERSÃO', 'FIRST VERSION') }}</p>
-        <h2 id="demo-title">{{ tr('Essa função chega no próximo passo.', 'This feature is coming in the next step.') }}</h2>
-        <p>
-          {{ tr('A preparação inteligente para entrevistas está planejada para uma próxima etapa do projeto.', 'Intelligent interview preparation is planned for a future project stage.') }}
-        </p>
-        <button class="primary-button" type="button" @click="showNotice = false">{{ tr('Entendi', 'Got it') }}</button>
+    <div
+      v-if="preparationApplication"
+      class="modal-backdrop"
+      @click.self="preparationApplication = null"
+    >
+      <section
+        class="interview-preparation-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="preparation-title"
+      >
+        <button
+          class="modal-close"
+          type="button"
+          :aria-label="tr('Fechar preparação', 'Close preparation')"
+          @click="preparationApplication = null"
+        >
+          ×
+        </button>
+        <div class="preparation-heading">
+          <span class="modal-ghost" aria-hidden="true">✦</span>
+          <div>
+            <p class="eyebrow">{{ tr('CHECKLIST DA ENTREVISTA', 'INTERVIEW CHECKLIST') }}</p>
+            <h2 id="preparation-title">{{ preparationApplication.company }}</h2>
+            <p>
+              {{ preparationApplication.role }} ·
+              {{ formatInterviewDate(preparationApplication.interviewAt) }}
+            </p>
+          </div>
+        </div>
+
+        <div class="preparation-progress">
+          <div>
+            <strong>{{ activePreparationProgress }}%</strong>
+            <span>{{ tr('preparado', 'prepared') }}</span>
+          </div>
+          <div class="progress-line">
+            <span :style="{ width: `${activePreparationProgress}%` }"></span>
+          </div>
+        </div>
+
+        <div class="preparation-list">
+          <button
+            v-for="task in preparationTasks"
+            :key="task.id"
+            class="preparation-task"
+            :class="{ completed: preparationApplication.preparation.includes(task.id) }"
+            type="button"
+            :disabled="isSavingPreparation"
+            @click="togglePreparationTask(task.id)"
+          >
+            <span class="task-check" aria-hidden="true">
+              {{ preparationApplication.preparation.includes(task.id) ? '✓' : '' }}
+            </span>
+            <span>
+              <strong>{{ task.title }}</strong>
+              <small>{{ task.description }}</small>
+            </span>
+          </button>
+        </div>
+
+        <div class="preparation-actions">
+          <a
+            v-if="preparationApplication.jobUrl"
+            class="secondary-button"
+            :href="preparationApplication.jobUrl"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {{ tr('Rever vaga', 'Review job') }} ↗
+          </a>
+          <button
+            class="primary-button"
+            type="button"
+            @click="preparationApplication = null"
+          >
+            {{ tr('Concluir por agora', 'Done for now') }}
+          </button>
+        </div>
       </section>
     </div>
+
+    <SiteTour :open="showSiteTour" :locale="locale" @close="closeSiteTour" />
   </div>
 </template>

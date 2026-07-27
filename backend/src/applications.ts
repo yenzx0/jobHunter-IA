@@ -3,6 +3,22 @@ import { z } from 'zod'
 import { createAuthMiddleware } from './middleware/auth.middleware.js'
 import type { ApplicationRepository } from './repositories/application.repository.js'
 
+const preparationTasks = [
+  'RESEARCH_COMPANY',
+  'REVIEW_JOB',
+  'PREPARE_INTRO',
+  'PREPARE_QUESTIONS',
+  'CHECK_EQUIPMENT',
+] as const
+
+const interviewAtSchema = z
+  .union([z.string().datetime({ offset: true }), z.null()])
+  .optional()
+  .transform((value): Date | null | undefined => {
+    if (typeof value === 'string') return new Date(value)
+    return value
+  })
+
 const applicationSchema = z.object({
   company: z.string().trim().min(2).max(120),
   role: z.string().trim().min(2).max(160),
@@ -11,6 +27,8 @@ const applicationSchema = z.object({
   status: z.enum(['Salva', 'Candidatado', 'Entrevista']),
   jobUrl: z.union([z.string().url(), z.literal('')]).optional(),
   notes: z.string().trim().max(2000).optional(),
+  interviewAt: interviewAtSchema,
+  preparation: z.array(z.enum(preparationTasks)).max(preparationTasks.length).optional(),
 })
 
 const applicationUpdateSchema = applicationSchema

@@ -13,6 +13,15 @@ const emit = defineEmits<{
   submit: [application: ApplicationDraft]
 }>()
 
+function toDateTimeLocal(value: string | null | undefined) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+  return localDate.toISOString().slice(0, 16)
+}
+
 const form = reactive<ApplicationDraft>({
   company: props.application?.company || '',
   role: props.application?.role || '',
@@ -21,9 +30,11 @@ const form = reactive<ApplicationDraft>({
   status: props.application?.status || 'Salva',
   jobUrl: props.application?.jobUrl || '',
   notes: props.application?.notes || '',
+  interviewAt: toDateTimeLocal(props.application?.interviewAt),
+  preparation: props.application?.preparation || [],
 })
 
-type RequiredField = 'company' | 'role' | 'location' | 'jobUrl'
+type RequiredField = 'company' | 'role' | 'location' | 'jobUrl' | 'interviewAt'
 
 const errors = reactive<Partial<Record<RequiredField, string>>>({})
 
@@ -49,6 +60,13 @@ function validateForm() {
   } else {
     errors.jobUrl = ''
   }
+  errors.interviewAt =
+    form.status === 'Entrevista' && !form.interviewAt
+      ? tr(
+          'Informe quando será a entrevista.',
+          'Enter the interview date and time.',
+        )
+      : ''
 
   return !Object.values(errors).some(Boolean)
 }
@@ -60,6 +78,10 @@ function submitForm() {
     ...form,
     mode: form.mode as WorkMode,
     status: form.status as ApplicationStatus,
+    interviewAt:
+      form.status === 'Entrevista' && form.interviewAt
+        ? new Date(form.interviewAt).toISOString()
+        : null,
   })
 }
 </script>
@@ -159,6 +181,38 @@ function submitForm() {
             <option value="Candidatado">{{ tr('Candidatado', 'Applied') }}</option>
             <option value="Entrevista">{{ tr('Entrevista', 'Interview') }}</option>
           </select>
+        </label>
+
+        <label
+          v-if="form.status === 'Entrevista'"
+          class="form-field form-field-full"
+          :class="{ 'has-error': errors.interviewAt }"
+        >
+          <span>{{ tr('Data e hora da entrevista', 'Interview date and time') }} <b>*</b></span>
+          <input
+            v-model="form.interviewAt"
+            name="interviewAt"
+            type="datetime-local"
+            required
+            :aria-invalid="Boolean(errors.interviewAt)"
+            aria-describedby="interview-date-help interview-date-error"
+            @input="errors.interviewAt = ''"
+          />
+          <small id="interview-date-help" class="field-help">
+            {{
+              tr(
+                'Essa data será usada no cartão “Próximo passo” da tela inicial.',
+                'This date will be used in the “Next step” card on the home page.',
+              )
+            }}
+          </small>
+          <small
+            v-if="errors.interviewAt"
+            id="interview-date-error"
+            class="field-error"
+          >
+            {{ errors.interviewAt }}
+          </small>
         </label>
 
         <label class="form-field" :class="{ 'has-error': errors.jobUrl }">

@@ -25,6 +25,8 @@ export class InMemoryApplicationRepository implements ApplicationRepository {
       ...input,
       jobUrl: input.jobUrl || null,
       notes: input.notes || null,
+      interviewAt: input.interviewAt ?? null,
+      preparation: input.preparation ?? [],
       id: randomUUID(),
       userId,
       createdAt: now,
@@ -44,6 +46,10 @@ export class InMemoryApplicationRepository implements ApplicationRepository {
       ...input,
       jobUrl: input.jobUrl !== undefined ? input.jobUrl || null : application.jobUrl,
       notes: input.notes !== undefined ? input.notes || null : application.notes,
+      interviewAt:
+        input.interviewAt !== undefined ? input.interviewAt : application.interviewAt,
+      preparation:
+        input.preparation !== undefined ? input.preparation : application.preparation,
       updatedAt: new Date(),
     }
     this.applications.set(id, updatedApplication)

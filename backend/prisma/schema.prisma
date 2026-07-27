@@ -8,70 +8,254 @@ datasource db {
 }
 
 model User {
-  id                String            @id @default(uuid())
-  email             String            @unique @db.VarChar(191)
-  name              String            @db.VarChar(120)
-  birthDate         DateTime?         @db.Date
-  passwordHash      String            @db.VarChar(255)
-  desiredRole       String?           @db.VarChar(160)
-  city              String?           @db.VarChar(160)
-  bio               String?           @db.Text
-  skills            String?           @db.Text
-  experienceSummary String?           @db.Text
-  workPreference    String?           @db.VarChar(30)
-  linkedinUrl       String?           @db.VarChar(500)
-  githubUrl         String?           @db.VarChar(500)
-  applications      Application[]
-  resume            Resume?
-  vacancyAnalyses   VacancyAnalysis[]
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  id                 String              @id @default(uuid())
+  email              String              @unique @db.VarChar(191)
+  name               String              @db.VarChar(120)
+  birthDate          DateTime?           @db.Date
+  passwordHash       String              @db.VarChar(255)
+  desiredRole        String?             @db.VarChar(160)
+  city               String?             @db.VarChar(160)
+  bio                String?             @db.Text
+  skills             String?             @db.Text
+  experienceSummary  String?             @db.Text
+  workPreference     String?             @db.VarChar(30)
+  linkedinUrl        String?             @db.VarChar(500)
+  githubUrl          String?             @db.VarChar(500)
+  applications       Application[]
+  jobVacancies       JobVacancy[]
+  resume             Resume?
+  resumeVersions     ResumeVersion[]
+  vacancyAnalyses    VacancyAnalysis[]
+  knowledgeDocuments KnowledgeDocument[]
+  knowledgeChunks    KnowledgeChunk[]
+  applicationAnswers ApplicationAnswer[]
+  automationSettings AutomationSettings?
+  auditLogs          AuditLog[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 }
 
 model Application {
-  id        String   @id @default(uuid())
-  company   String   @db.VarChar(120)
-  role      String   @db.VarChar(160)
-  location  String   @db.VarChar(160)
-  mode      String   @db.VarChar(30)
-  status    String   @db.VarChar(30)
-  jobUrl    String?  @db.VarChar(2048)
-  notes     String?  @db.Text
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String      @id @default(uuid())
+  company     String      @db.VarChar(120)
+  role        String      @db.VarChar(160)
+  location    String      @db.VarChar(160)
+  mode        String      @db.VarChar(30)
+  status      String      @db.VarChar(30)
+  jobUrl      String?     @db.VarChar(2048)
+  notes       String?     @db.Text
+  interviewAt DateTime?
+  preparation Json?
+  vacancyId   String?
+  vacancy     JobVacancy? @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 
   @@index([userId])
   @@index([userId, status])
+  @@index([vacancyId])
 }
 
 model Resume {
-  id           String   @id @default(uuid())
-  originalName String   @db.VarChar(255)
-  mimeType     String   @db.VarChar(100)
+  id           String          @id @default(uuid())
+  originalName String          @db.VarChar(255)
+  mimeType     String          @db.VarChar(100)
   size         Int
-  data         Bytes    @db.LongBlob
-  userId       String   @unique
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  data         Bytes           @db.LongBlob
+  userId       String          @unique
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  versions     ResumeVersion[]
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
 }
 
 model VacancyAnalysis {
-  id          String   @id @default(uuid())
-  role        String   @db.VarChar(160)
-  company     String   @db.VarChar(120)
-  jobUrl      String?  @db.VarChar(2048)
-  description String   @db.Text
-  status      String   @default("PENDING") @db.VarChar(30)
-  result      Json?
-  error       String?  @db.Text
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id               String      @id @default(uuid())
+  role             String      @db.VarChar(160)
+  company          String      @db.VarChar(120)
+  jobUrl           String?     @db.VarChar(2048)
+  description      String      @db.Text
+  status           String      @default("PENDING") @db.VarChar(30)
+  result           Json?
+  error            String?     @db.Text
+  selectedChunkIds Json?
+  model            String?     @db.VarChar(120)
+  promptVersion    String?     @db.VarChar(80)
+  vacancyId        String?
+  vacancy          JobVacancy? @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  userId           String
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
   @@index([userId, createdAt])
   @@index([userId, status])
+  @@index([vacancyId])
+}
+
+model JobVacancy {
+  id                 String            @id @default(uuid())
+  title              String            @db.VarChar(160)
+  company            String            @db.VarChar(120)
+  platform           String?           @db.VarChar(80)
+  location           String?           @db.VarChar(160)
+  workModel          String?           @db.VarChar(30)
+  jobUrl             String?           @db.VarChar(2048)
+  description        String            @db.Text
+  publishedAt        DateTime?
+  status             String            @default("FOUND") @db.VarChar(40)
+  compatibilityScore Int?
+  recommended        Boolean?
+  userId             String
+  user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications       Application[]
+  analyses           VacancyAnalysis[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([userId, status])
+  @@index([userId, compatibilityScore])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actionType String   @db.VarChar(80)
+  entityType String   @db.VarChar(50)
+  entityId   String?  @db.VarChar(191)
+  platform   String?  @db.VarChar(80)
+  status     String   @db.VarChar(30)
+  summary    String   @db.VarChar(500)
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, actionType])
+  @@index([userId, status])
+  @@index([userId, entityType, entityId])
+}
+
+model KnowledgeDocument {
+  id           String           @id @default(uuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String           @db.VarChar(200)
+  description  String?          @db.VarChar(1000)
+  documentType String           @db.VarChar(50)
+  sourceType   String           @db.VarChar(40)
+  sourceName   String?          @db.VarChar(255)
+  originalText String           @db.MediumText
+  visibility   String           @db.VarChar(30)
+  contentHash  String           @db.VarChar(64)
+  status       String           @default("READY") @db.VarChar(30)
+  chunks       KnowledgeChunk[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([userId, contentHash])
+  @@index([userId, documentType])
+  @@index([userId, visibility])
+  @@index([userId, createdAt])
+}
+
+model KnowledgeChunk {
+  id                  String            @id @default(uuid())
+  userId              String
+  user                User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentId          String
+  document            KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  content             String            @db.Text
+  normalizedContent   String            @db.Text
+  contentHash         String            @db.VarChar(64)
+  category            String            @db.VarChar(50)
+  sourceLabel         String?           @db.VarChar(255)
+  confidence          String            @db.VarChar(30)
+  visibility          String            @db.VarChar(30)
+  allowedUses         Json
+  metadata            Json?
+  keywords            Json
+  embedding           Bytes?            @db.LongBlob
+  embeddingModel      String?           @db.VarChar(120)
+  embeddingDimensions Int?
+  chunkIndex          Int
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@unique([documentId, chunkIndex])
+  @@index([userId, category])
+  @@index([userId, visibility])
+  @@index([userId, confidence])
+  @@index([documentId])
+}
+
+model ApplicationAnswer {
+  id                 String   @id @default(uuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  normalizedQuestion String   @db.VarChar(2000)
+  questionHash       String   @db.VarChar(64)
+  originalQuestion   String   @db.VarChar(2000)
+  answerType         String   @db.VarChar(30)
+  answerValue        String   @db.Text
+  category           String   @db.VarChar(40)
+  confidence         String   @db.VarChar(30)
+  allowedAutoSubmit  Boolean  @default(false)
+  sensitive          Boolean  @default(false)
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([userId, questionHash])
+  @@index([userId, category])
+  @@index([userId, active])
+}
+
+model AutomationSettings {
+  id                            String   @id @default(uuid())
+  userId                        String   @unique
+  user                          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mode                          String   @default("MANUAL") @db.VarChar(20)
+  minimumCompatibility          Int      @default(60)
+  maximumApplicationsPerDay     Int      @default(10)
+  allowedRoles                  Json
+  excludedRoles                 Json
+  allowedLocations              Json
+  allowedWorkModes              Json
+  allowedEmploymentTypes        Json
+  minimumSalary                 Int?
+  allowUnknownSalary            Boolean  @default(true)
+  allowNightShift               Boolean  @default(false)
+  allowTravel                   Boolean  @default(false)
+  allowRelocation               Boolean  @default(false)
+  requireReviewForOpenQuestions Boolean  @default(true)
+  requireReviewBeforeSubmission Boolean  @default(true)
+  active                        Boolean  @default(false)
+  createdAt                     DateTime @default(now())
+  updatedAt                     DateTime @updatedAt
+}
+
+model ResumeVersion {
+  id                String   @id @default(uuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceResumeId    String?
+  sourceResume      Resume?  @relation(fields: [sourceResumeId], references: [id], onDelete: SetNull)
+  name              String   @db.VarChar(200)
+  targetRole        String?  @db.VarChar(160)
+  language          String   @default("pt-BR") @db.VarChar(10)
+  structuredContent Json
+  version           Int      @default(1)
+  isDefault         Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([userId, name, version])
+  @@index([userId, isDefault])
+  @@index([userId, isActive])
+  @@index([sourceResumeId])
 }

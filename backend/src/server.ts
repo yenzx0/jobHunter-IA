@@ -1,25 +1,85 @@
 import { createApp } from './app.js'
+import { GeminiService } from './ai/gemini-service.js'
 import { env } from './config/env.js'
 import { prisma } from './config/prisma.js'
 import { PrismaApplicationRepository } from './repositories/prisma-application.repository.js'
 import { PrismaAuthRepository } from './repositories/prisma-auth.repository.js'
 import { AnalysisService } from './services/analysis.service.js'
+import { AuditService } from './services/audit.service.js'
 import { AuthService } from './services/auth.service.js'
-import { OpenAIAnalysisProvider } from './services/openai-analysis.provider.js'
 import { ResumeService } from './services/resume.service.js'
+import { VacancyService } from './services/vacancy.service.js'
+import { KnowledgeRepository } from './modules/knowledge/knowledge.repository.js'
+import { KnowledgeService } from './modules/knowledge/knowledge.service.js'
+import { RagRetriever } from './modules/rag/rag-retriever.js'
+import { RagService } from './modules/rag/rag.service.js'
+import { ApplicationAnswerService } from './modules/application-answers/application-answer.service.js'
+import { AutomationSettingsService } from './modules/automation-settings/automation-settings.service.js'
+import { ResumeVersionService } from './modules/resume-versions/resume-version.service.js'
+import { AutomationService } from './automation/automation.service.js'
+import { LocalTestJobAdapter } from './automation/platforms/generic/local-test-adapter.js'
 
 const authRepository = new PrismaAuthRepository(prisma)
 const authService = new AuthService(authRepository, env.JWT_SECRET)
 const applicationRepository = new PrismaApplicationRepository(prisma)
-const analysisProvider = new OpenAIAnalysisProvider(env.OPENAI_API_KEY, env.OPENAI_MODEL)
-const analysisService = new AnalysisService(prisma, analysisProvider)
+const geminiService = new GeminiService({
+  apiKey: env.GEMINI_API_KEY,
+  model: env.GEMINI_MODEL,
+  embeddingModel: env.GEMINI_EMBEDDING_MODEL,
+  timeoutMs: env.GEMINI_TIMEOUT_MS,
+})
+const auditService = new AuditService(prisma)
+const ragRetriever = new RagRetriever(prisma, geminiService, env.RAG_MAX_CHUNKS)
+const analysisService = new AnalysisService(
+  prisma,
+  geminiService,
+  auditService,
+  env.MIN_COMPATIBILITY_SCORE,
+  ragRetriever,
+)
+const knowledgeService = new KnowledgeService(
+  new KnowledgeRepository(prisma),
+  geminiService,
+  auditService,
+)
+const ragService = new RagService(
+  ragRetriever,
+  geminiService,
+  auditService,
+  env.RAG_MAX_CONTEXT_CHARACTERS,
+)
+const applicationAnswerService = new ApplicationAnswerService(prisma, auditService)
+const automationSettingsService = new AutomationSettingsService(
+  prisma,
+  auditService,
+  geminiService,
+)
+const resumeVersionService = new ResumeVersionService(prisma)
 const resumeService = new ResumeService(prisma)
+const vacancyService = new VacancyService(
+  prisma,
+  env.MIN_COMPATIBILITY_SCORE,
+  auditService,
+)
+const automationService = new AutomationService(
+  prisma,
+  auditService,
+  new LocalTestJobAdapter(),
+)
 const app = createApp({
   authService,
   jwtSecret: env.JWT_SECRET,
   applicationRepository,
   analysisService,
   resumeService,
+  auditService,
+  vacancyService,
+  knowledgeService,
+  ragService,
+  applicationAnswerService,
+  automationSettingsService,
+  resumeVersionService,
+  automationService,
 })
 
 app.listen(env.PORT, () => {
