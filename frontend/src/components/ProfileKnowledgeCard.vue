@@ -39,13 +39,23 @@ async function loadDocuments() {
   }
 }
 
-async function refreshPreferences() {
+async function refreshPreferences(throwOnError = false) {
   try {
     await autofillAutomationSettings()
     window.dispatchEvent(new CustomEvent('jobhunter:preferences-autofilled'))
     window.dispatchEvent(new CustomEvent('jobhunter:profile-autofilled'))
+    return true
+  } catch (cause) {
+    if (throwOnError) throw cause
+    return false
+  }
+}
+
+async function syncProfileKnowledgeSilently() {
+  try {
+    await importProfileKnowledge()
   } catch {
-    // O documento permanece no RAG mesmo se a sugestão de preferências falhar.
+    // O documento e o preenchimento permanecem válidos mesmo sem um perfil importável.
   }
 }
 
@@ -72,12 +82,32 @@ async function importJson(event: Event) {
     for (const entry of entries) {
       if (!entry || typeof entry !== 'object') throw new Error('INVALID_JSON')
       const record = entry as Record<string, unknown>
+      const content = typeof record.originalText === 'string'
+        ? record.originalText
+        : typeof record.content === 'string'
+          ? record.content
+          : JSON.stringify(record, null, 2)
+      const supportedDocumentTypes = new Set([
+        'RESUME',
+        'PROFESSIONAL_PROFILE',
+        'EXPERIENCE',
+        'EDUCATION',
+        'COURSE',
+        'CERTIFICATION',
+        'PROJECT',
+        'SKILL',
+        'CAREER_PREFERENCE',
+        'INTERVIEW_ANSWER',
+        'PERSONAL_CONTEXT',
+        'OTHER',
+      ])
+      const requestedType = String(record.documentType ?? 'OTHER')
       await createKnowledgeDocument({
         title: String(record.title ?? file.name.replace(/\.json$/i, '')),
-        documentType: String(record.documentType ?? 'OTHER'),
+        documentType: supportedDocumentTypes.has(requestedType) ? requestedType : 'OTHER',
         sourceType: 'IMPORT',
         sourceName: file.name,
-        originalText: String(record.originalText ?? record.content ?? ''),
+        originalText: content,
         visibility: String(record.visibility ?? 'PROFESSIONAL'),
         confidence: String(record.confidence ?? 'PENDING_CONFIRMATION'),
         allowedUses: Array.isArray(record.allowedUses)
@@ -86,12 +116,21 @@ async function importJson(event: Event) {
       })
     }
 
-    await refreshPreferences()
     await loadDocuments()
-    message.value = tr(
-      'JSON adicionado ao RAG. Revise os dados extraídos quando necessário.',
-      'JSON added to RAG. Review the extracted data when needed.',
-    )
+    try {
+      await refreshPreferences(true)
+      await syncProfileKnowledgeSilently()
+      message.value = tr(
+        'JSON adicionado ao RAG e perfil preenchido automaticamente.',
+        'JSON added to RAG and profile filled automatically.',
+      )
+    } catch (cause) {
+      message.value = tr('JSON adicionado ao RAG.', 'JSON added to RAG.')
+      error.value = tr(
+        `O preenchimento automático falhou: ${errorMessage(cause)}`,
+        `Autofill failed: ${errorMessage(cause)}`,
+      )
+    }
   } catch (cause) {
     error.value = cause instanceof SyntaxError
       ? tr('O arquivo JSON não é válido.', 'The JSON file is invalid.')
@@ -106,7 +145,7 @@ async function importPdf(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file || isProcessing.value) return
-  if (file.type !== 'application/pdf') {
+  if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
     error.value = tr('Selecione um arquivo PDF.', 'Select a PDF file.')
     input.value = ''
     return
@@ -122,12 +161,21 @@ async function importPdf(event: Event) {
   message.value = ''
   try {
     await uploadKnowledgePdf(file)
-    await refreshPreferences()
     await loadDocuments()
-    message.value = tr(
-      'PDF lido pelo Gemini e adicionado ao RAG para sua revisão.',
-      'PDF read by Gemini and added to RAG for your review.',
-    )
+    try {
+      await refreshPreferences(true)
+      await syncProfileKnowledgeSilently()
+      message.value = tr(
+        'PDF adicionado ao RAG e perfil preenchido automaticamente.',
+        'PDF added to RAG and profile filled automatically.',
+      )
+    } catch (cause) {
+      message.value = tr('PDF adicionado ao RAG.', 'PDF added to RAG.')
+      error.value = tr(
+        `O preenchimento automático falhou: ${errorMessage(cause)}`,
+        `Autofill failed: ${errorMessage(cause)}`,
+      )
+    }
   } catch (cause) {
     error.value = errorMessage(cause)
   } finally {
@@ -142,12 +190,12 @@ async function importProfile() {
   error.value = ''
   message.value = ''
   try {
+    await refreshPreferences(true)
     await importProfileKnowledge()
-    await refreshPreferences()
     await loadDocuments()
     message.value = tr(
-      'Seu perfil profissional foi sincronizado com o RAG.',
-      'Your professional profile was synced with RAG.',
+      'Currículo, RAG e perfil foram analisados e sincronizados.',
+      'Resume, RAG, and profile were analyzed and synced.',
     )
   } catch (cause) {
     error.value = errorMessage(cause)
@@ -196,7 +244,7 @@ onMounted(loadDocuments)
         {{ tr('Importar JSON', 'Import JSON') }}
       </button>
       <button class="secondary-button" type="button" :disabled="isProcessing" @click="importProfile">
-        {{ tr('Sincronizar perfil', 'Sync profile') }}
+        {{ tr('Analisar e sincronizar perfil', 'Analyze and sync profile') }}
       </button>
     </div>
 

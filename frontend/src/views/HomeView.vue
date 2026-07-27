@@ -1086,7 +1086,10 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="!isLoadingApplications && !loadError" class="profile-grid">
-          <article class="content-card profile-details">
+          <article
+            class="content-card profile-details"
+            :class="{ 'is-editing': isEditingProfile }"
+          >
             <div class="section-heading">
               <div>
                 <p class="eyebrow">{{ tr('DADOS PESSOAIS', 'PERSONAL DETAILS') }}</p>
@@ -1272,6 +1275,14 @@ onBeforeUnmount(() => {
                 <p class="eyebrow">{{ tr('PERFIL PROFISSIONAL', 'PROFESSIONAL PROFILE') }}</p>
                 <h2>{{ currentUser?.desiredRole || tr('Complete seus objetivos', 'Complete your goals') }}</h2>
               </div>
+              <button
+                class="secondary-button profile-edit-button"
+                type="button"
+                @click="openProfileEditor"
+              >
+                <span aria-hidden="true">✎</span>
+                {{ tr('Editar perfil profissional', 'Edit professional profile') }}
+              </button>
             </div>
 
             <p class="professional-bio">

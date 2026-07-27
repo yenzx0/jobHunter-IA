@@ -5,6 +5,7 @@ import {
   autofillAutomationSettings,
   downloadResume,
   getResume,
+  importProfileKnowledge,
   removeResume,
   uploadResume,
   type ResumeMetadata,
@@ -73,10 +74,14 @@ async function sendResume() {
     resume.value = await uploadResume(selectedFile.value)
     try {
       await autofillAutomationSettings()
+      await importProfileKnowledge()
       window.dispatchEvent(new CustomEvent('jobhunter:preferences-autofilled'))
       window.dispatchEvent(new CustomEvent('jobhunter:profile-autofilled'))
-    } catch {
-      // O currículo permanece salvo mesmo se o Gemini estiver temporariamente indisponível.
+    } catch (error) {
+      errorMessage.value = tr(
+        `Currículo salvo, mas o preenchimento automático falhou: ${apiError(error)}`,
+        `Resume saved, but autofill failed: ${apiError(error)}`,
+      )
     }
     selectedFile.value = null
     if (fileInput.value) fileInput.value.value = ''

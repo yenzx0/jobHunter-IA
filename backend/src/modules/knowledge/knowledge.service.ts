@@ -85,7 +85,7 @@ export class KnowledgeService {
     documentType: CreateKnowledgeDocumentInput['documentType'] = 'OTHER',
   ) {
     const originalText = await this.geminiService.extractKnowledgeFromPdf({
-      mimeType: file.mimetype,
+      mimeType: 'application/pdf',
       data: Uint8Array.from(file.buffer),
     })
 
