@@ -2,13 +2,19 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import KnowledgePage from '../KnowledgePage.vue'
 
-const { listKnowledgeDocuments, createKnowledgeDocument } = vi.hoisted(() => ({
+const {
+  autofillAutomationSettings,
+  listKnowledgeDocuments,
+  createKnowledgeDocument,
+} = vi.hoisted(() => ({
+  autofillAutomationSettings: vi.fn<() => Promise<unknown>>(),
   listKnowledgeDocuments: vi.fn<() => Promise<unknown[]>>(),
   createKnowledgeDocument: vi.fn<(input: unknown) => Promise<unknown>>(),
 }))
 
 vi.mock('@/services/api', () => ({
   ApiError: class ApiError extends Error {},
+  autofillAutomationSettings,
   listKnowledgeDocuments,
   createKnowledgeDocument,
   importProfileKnowledge: vi.fn<() => Promise<unknown>>(),
@@ -21,6 +27,7 @@ describe('KnowledgePage', () => {
     vi.clearAllMocks()
     listKnowledgeDocuments.mockResolvedValue([])
     createKnowledgeDocument.mockResolvedValue({})
+    autofillAutomationSettings.mockResolvedValue({})
   })
 
   it('lista o estado vazio e envia conteúdo confirmado', async () => {
@@ -42,5 +49,6 @@ describe('KnowledgePage', () => {
         confidence: 'CONFIRMED',
       }),
     )
+    expect(autofillAutomationSettings).toHaveBeenCalledOnce()
   })
 })

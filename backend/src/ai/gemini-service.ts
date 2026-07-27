@@ -8,6 +8,7 @@ import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GEMINI_EMBEDDING_MODEL,
   DEFAULT_GEMINI_TIMEOUT_MS,
+  type AutomationPreferencesInput,
   type GeminiVacancyAssessment,
   type GeminiServiceConfigInput,
   type VacancyAnalysisInput,
@@ -26,6 +27,23 @@ import {
   ragAnswerSchema,
 } from '../modules/rag/rag.schemas.js'
 import { ragSystemInstruction } from '../modules/rag/rag-prompts.js'
+import {
+  inferredAutomationPreferencesJsonSchema,
+  inferredAutomationPreferencesSchema,
+  type InferredAutomationPreferences,
+} from '../modules/automation-settings/automation-preferences.schemas.js'
+import {
+  automationPreferencesSystemInstruction,
+  buildAutomationPreferencesPrompt,
+} from '../modules/automation-settings/automation-preferences.prompt.js'
+import {
+  knowledgePdfExtractionJsonSchema,
+  knowledgePdfExtractionSchema,
+} from '../modules/knowledge/knowledge-pdf.schemas.js'
+import {
+  knowledgePdfExtractionPrompt,
+  knowledgePdfExtractionSystemInstruction,
+} from '../modules/knowledge/knowledge-pdf.prompt.js'
 
 type GeminiResponse = {
   text?: string
@@ -221,6 +239,105 @@ export class GeminiService {
       }
 
       return validation.data
+    } catch (error) {
+      throw mapGeminiApiError(error)
+    }
+  }
+
+  async extractAutomationPreferences(
+    input: AutomationPreferencesInput,
+  ): Promise<InferredAutomationPreferences> {
+    const parts: Array<
+      { text: string }
+      | { inlineData: { mimeType: string; data: string } }
+    > = [{ text: buildAutomationPreferencesPrompt(input) }]
+
+    if (input.resume) {
+      parts.push({
+        inlineData: {
+          mimeType: input.resume.mimeType,
+          data: Buffer.from(input.resume.data).toString('base64'),
+        },
+      })
+    }
+
+    try {
+      const response = await this.runWithTimeout((abortSignal) =>
+        this.generateContent({
+          model: this.model,
+          contents: parts,
+          config: {
+            systemInstruction: automationPreferencesSystemInstruction,
+            maxOutputTokens: 1200,
+            responseMimeType: 'application/json',
+            responseJsonSchema: inferredAutomationPreferencesJsonSchema,
+            httpOptions: { timeout: this.timeoutMs },
+            abortSignal,
+          },
+        }),
+      )
+
+      this.ensureResponseWasNotBlocked(response)
+      const rawResponse = response.text?.trim()
+      if (!rawResponse) throw new GeminiError('GEMINI_EMPTY_RESPONSE')
+
+      let parsedResponse: unknown
+      try {
+        parsedResponse = JSON.parse(rawResponse)
+      } catch {
+        throw new GeminiError('GEMINI_INVALID_RESPONSE')
+      }
+
+      const validation = inferredAutomationPreferencesSchema.safeParse(parsedResponse)
+      if (!validation.success) throw new GeminiError('GEMINI_INVALID_RESPONSE')
+      return validation.data
+    } catch (error) {
+      throw mapGeminiApiError(error)
+    }
+  }
+
+  async extractKnowledgeFromPdf(input: {
+    mimeType: string
+    data: Uint8Array
+  }): Promise<string> {
+    try {
+      const response = await this.runWithTimeout((abortSignal) =>
+        this.generateContent({
+          model: this.model,
+          contents: [
+            { text: knowledgePdfExtractionPrompt },
+            {
+              inlineData: {
+                mimeType: input.mimeType,
+                data: Buffer.from(input.data).toString('base64'),
+              },
+            },
+          ],
+          config: {
+            systemInstruction: knowledgePdfExtractionSystemInstruction,
+            maxOutputTokens: 5000,
+            responseMimeType: 'application/json',
+            responseJsonSchema: knowledgePdfExtractionJsonSchema,
+            httpOptions: { timeout: this.timeoutMs },
+            abortSignal,
+          },
+        }),
+      )
+
+      this.ensureResponseWasNotBlocked(response)
+      const rawResponse = response.text?.trim()
+      if (!rawResponse) throw new GeminiError('GEMINI_EMPTY_RESPONSE')
+
+      let parsedResponse: unknown
+      try {
+        parsedResponse = JSON.parse(rawResponse)
+      } catch {
+        throw new GeminiError('GEMINI_INVALID_RESPONSE')
+      }
+
+      const validation = knowledgePdfExtractionSchema.safeParse(parsedResponse)
+      if (!validation.success) throw new GeminiError('GEMINI_INVALID_RESPONSE')
+      return validation.data.extractedText
     } catch (error) {
       throw mapGeminiApiError(error)
     }

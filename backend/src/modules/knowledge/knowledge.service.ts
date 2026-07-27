@@ -79,6 +79,37 @@ export class KnowledgeService {
     return document
   }
 
+  async createFromPdf(
+    userId: string,
+    file: Express.Multer.File,
+    documentType: CreateKnowledgeDocumentInput['documentType'] = 'OTHER',
+  ) {
+    const originalText = await this.geminiService.extractKnowledgeFromPdf({
+      mimeType: file.mimetype,
+      data: Uint8Array.from(file.buffer),
+    })
+
+    return this.create(userId, {
+      title: file.originalname.replace(/\.pdf$/i, '').slice(0, 200),
+      description: 'Conteúdo profissional extraído de um documento PDF.',
+      documentType,
+      sourceType: 'IMPORT',
+      sourceName: file.originalname,
+      originalText,
+      visibility: 'PROFESSIONAL',
+      confidence: 'PENDING_CONFIRMATION',
+      allowedUses: [
+        'JOB_ANALYSIS',
+        'RESUME_GENERATION',
+        'INTERVIEW_PREPARATION',
+        'COVER_LETTER',
+        'CAREER_GUIDANCE',
+        'PROFILE_QUESTION',
+        'APPLICATION_FORM',
+      ],
+    })
+  }
+
   async update(userId: string, id: string, input: UpdateKnowledgeDocumentInput) {
     const existing = await this.repository.findById(userId, id)
     if (!existing) throw new KnowledgeDocumentNotFoundError()

@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import {
   ApiError,
+  autofillAutomationSettings,
   createKnowledgeDocument,
   getKnowledgeDocument,
   importProfileKnowledge,
@@ -25,6 +26,15 @@ const sources = ref<Array<{ chunkId: string; title: string; category: string; co
 const form = reactive({ title: '', documentType: 'PROJECT', originalText: '' })
 const editingId = ref<string | null>(null)
 const tr = (pt: string, en: string) => props.locale === 'pt-BR' ? pt : en
+
+async function refreshPreferencesFromKnowledge() {
+  try {
+    await autofillAutomationSettings()
+    window.dispatchEvent(new CustomEvent('jobhunter:preferences-autofilled'))
+  } catch {
+    // O documento continua salvo; o usuário poderá tentar novamente em Preferências.
+  }
+}
 
 async function load() {
   loading.value = true
@@ -51,6 +61,7 @@ async function addDocument() {
     } else {
       await createKnowledgeDocument({ ...payload, sourceType: 'MANUAL' })
     }
+    await refreshPreferencesFromKnowledge()
     form.title = ''
     form.originalText = ''
     editingId.value = null
@@ -97,6 +108,7 @@ async function importJson(event: Event) {
           : ['PROFILE_QUESTION'],
       })
     }
+    await refreshPreferencesFromKnowledge()
     await load()
   } catch {
     error.value = tr('JSON inválido ou incompatível.', 'Invalid or incompatible JSON.')
@@ -108,7 +120,11 @@ async function importJson(event: Event) {
 
 async function importProfile() {
   saving.value = true
-  try { await importProfileKnowledge(); await load() }
+  try {
+    await importProfileKnowledge()
+    await refreshPreferencesFromKnowledge()
+    await load()
+  }
   catch (cause) { error.value = cause instanceof ApiError ? cause.message : tr('Complete seu perfil primeiro.', 'Complete your profile first.') }
   finally { saving.value = false }
 }

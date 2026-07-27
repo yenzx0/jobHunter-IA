@@ -1,9 +1,12 @@
 import { Router } from 'express'
+import multer from 'multer'
 import { z } from 'zod'
+import { GeminiError } from '../../ai/ai-errors.js'
 import { createAuthMiddleware } from '../../middleware/auth.middleware.js'
 import {
   createKnowledgeDocumentSchema,
   updateKnowledgeDocumentSchema,
+  documentTypes,
 } from './knowledge.schemas.js'
 import {
   DuplicateKnowledgeDocumentError,
@@ -12,6 +15,13 @@ import {
 } from './knowledge.service.js'
 
 const idSchema = z.string().uuid()
+const uploadPdf = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_request, file, callback) => {
+    callback(null, file.mimetype === 'application/pdf')
+  },
+})
 
 function sendKnowledgeError(response: import('express').Response, error: unknown) {
   if (
@@ -62,6 +72,51 @@ export function createKnowledgeRouter(service: KnowledgeService, jwtSecret: stri
     } catch (error) {
       if (!sendKnowledgeError(response, error)) throw error
     }
+  })
+
+  router.post('/documents/pdf', (request, response) => {
+    uploadPdf.single('document')(request, response, async (uploadError) => {
+      if (uploadError || !request.file) {
+        response.status(400).json({
+          error: uploadError instanceof multer.MulterError && uploadError.code === 'LIMIT_FILE_SIZE'
+            ? 'O PDF deve ter no máximo 5 MB.'
+            : 'Envie um documento no formato PDF.',
+          code: 'INVALID_KNOWLEDGE_PDF',
+        })
+        return
+      }
+
+      const documentType = z.enum(documentTypes).safeParse(
+        request.body.documentType || 'OTHER',
+      )
+      if (!documentType.success) {
+        response.status(400).json({
+          error: 'Tipo de documento inválido.',
+          code: 'INVALID_KNOWLEDGE_DOCUMENT_TYPE',
+        })
+        return
+      }
+
+      try {
+        response.status(201).json({
+          data: await service.createFromPdf(
+            request.userId ?? '',
+            request.file,
+            documentType.data,
+          ),
+        })
+      } catch (error) {
+        if (sendKnowledgeError(response, error)) return
+        if (error instanceof GeminiError) {
+          response.status(error.status).json({ error: error.message, code: error.code })
+          return
+        }
+        response.status(500).json({
+          error: 'Não foi possível processar o PDF.',
+          code: 'KNOWLEDGE_PDF_PROCESSING_ERROR',
+        })
+      }
+    })
   })
 
   router.patch('/documents/:id', async (request, response) => {

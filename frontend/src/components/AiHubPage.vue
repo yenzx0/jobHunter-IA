@@ -6,7 +6,6 @@ import ApplicationAnswersPage from '@/components/ApplicationAnswersPage.vue'
 import AuditPage from '@/components/AuditPage.vue'
 import AutomationSettingsPage from '@/components/AutomationSettingsPage.vue'
 import KnowledgePage from '@/components/KnowledgePage.vue'
-import ResumeVersionsPage from '@/components/ResumeVersionsPage.vue'
 import VacanciesPage from '@/components/VacanciesPage.vue'
 
 type Locale = 'pt-BR' | 'en'
@@ -15,7 +14,6 @@ type AiHubSection =
   | 'analysis'
   | 'vacancies'
   | 'knowledge'
-  | 'resumes'
   | 'answers'
   | 'audit'
   | 'preferences'
@@ -77,19 +75,6 @@ const features = computed<AiFeature[]>(() => [
     ),
   },
   {
-    id: 'resumes',
-    icon: '▤',
-    title: tr('Currículos', 'Resumes'),
-    description: tr(
-      'Organize o PDF principal e versões direcionadas para cargos diferentes.',
-      'Organize your main PDF and versions tailored to different roles.',
-    ),
-    hunterTip: tr(
-      'Uma versão direcionada ajuda na análise, mas nunca inventa experiência.',
-      'A tailored version helps analysis, but never invents experience.',
-    ),
-  },
-  {
     id: 'answers',
     icon: '✓',
     title: tr('Respostas aprovadas', 'Approved answers'),
@@ -135,7 +120,6 @@ const sectionIds = new Set<AiHubSection>([
   'analysis',
   'vacancies',
   'knowledge',
-  'resumes',
   'answers',
   'audit',
   'preferences',
@@ -165,15 +149,25 @@ const hunterMessageKey = computed(() =>
   activeFeature.value?.id ?? previewedFeature.value?.id ?? 'overview',
 )
 
-function selectSection(section: AiHubSection) {
-  void router.replace({
+function sectionLocation(section: AiHubSection) {
+  return {
     path: '/central-ia',
     query: section === 'overview' ? {} : { section },
-  })
+  }
+}
+
+function openSection(section: Exclude<AiHubSection, 'overview'>) {
+  void router.push(sectionLocation(section))
+}
+
+function showOverview() {
+  void router.replace(sectionLocation('overview'))
 }
 
 function selectFromInput(event: Event) {
-  selectSection((event.target as HTMLSelectElement).value as AiHubSection)
+  void router.replace(
+    sectionLocation((event.target as HTMLSelectElement).value as AiHubSection),
+  )
 }
 
 function previewFeature(section: Exclude<AiHubSection, 'overview'>) {
@@ -242,7 +236,7 @@ function clearFeaturePreview(section: Exclude<AiHubSection, 'overview'>) {
         @mouseleave="clearFeaturePreview(feature.id)"
         @focus="previewFeature(feature.id)"
         @blur="clearFeaturePreview(feature.id)"
-        @click="selectSection(feature.id)"
+        @click="openSection(feature.id)"
       >
         <span class="ai-feature-icon" aria-hidden="true">{{ feature.icon }}</span>
         <span>
@@ -258,7 +252,7 @@ function clearFeaturePreview(section: Exclude<AiHubSection, 'overview'>) {
         <button
           class="secondary-button ai-hub-back"
           type="button"
-          @click="selectSection('overview')"
+          @click="showOverview"
         >
           ← {{ tr('Ver todas', 'View all') }}
         </button>
@@ -287,7 +281,6 @@ function clearFeaturePreview(section: Exclude<AiHubSection, 'overview'>) {
           <AiAnalysisPage v-if="activeSection === 'analysis'" :locale="locale" />
           <VacanciesPage v-else-if="activeSection === 'vacancies'" :locale="locale" />
           <KnowledgePage v-else-if="activeSection === 'knowledge'" :locale="locale" />
-          <ResumeVersionsPage v-else-if="activeSection === 'resumes'" :locale="locale" />
           <ApplicationAnswersPage v-else-if="activeSection === 'answers'" :locale="locale" />
           <AuditPage v-else-if="activeSection === 'audit'" :locale="locale" />
           <AutomationSettingsPage

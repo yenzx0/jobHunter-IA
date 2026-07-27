@@ -68,7 +68,7 @@ const router = createRouter({
     {
       path: '/curriculos',
       name: 'resume-versions',
-      redirect: { path: '/central-ia', query: { section: 'resumes' } },
+      redirect: { path: '/perfil' },
     },
     {
       path: '/entrar',

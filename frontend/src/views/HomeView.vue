@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AiHubPage from '@/components/AiHubPage.vue'
 import ApplicationForm from '@/components/ApplicationForm.vue'
+import ProfileKnowledgeCard from '@/components/ProfileKnowledgeCard.vue'
 import ResumeCard from '@/components/ResumeCard.vue'
 import SiteTour from '@/components/SiteTour.vue'
 import {
@@ -597,6 +598,14 @@ function handleUnauthorized() {
   router.replace('/entrar')
 }
 
+async function handleProfileAutofilled() {
+  try {
+    currentUser.value = await getCurrentUser()
+  } catch {
+    // O próximo carregamento normal da página tentará buscar o perfil novamente.
+  }
+}
+
 function toggleTheme() {
   window.clearTimeout(themeAnimationTimer)
   isThemeChanging.value = false
@@ -619,6 +628,7 @@ function toggleLocale() {
 
 document.documentElement.lang = locale.value
 window.addEventListener('jobhunter:unauthorized', handleUnauthorized)
+window.addEventListener('jobhunter:profile-autofilled', handleProfileAutofilled)
 onMounted(async () => {
   await loadDashboard()
   if (!localStorage.getItem(siteTourStorageKey)) {
@@ -627,6 +637,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   window.removeEventListener('jobhunter:unauthorized', handleUnauthorized)
+  window.removeEventListener('jobhunter:profile-autofilled', handleProfileAutofilled)
 })
 </script>
 
@@ -1304,6 +1315,8 @@ onBeforeUnmount(() => {
             </div>
             <p>{{ tr('Cada registro conta uma parte da sua trajetória.', 'Every record tells part of your journey.') }}</p>
           </article>
+
+          <ProfileKnowledgeCard :locale="locale" />
 
           <article class="content-card account-actions">
             <div>

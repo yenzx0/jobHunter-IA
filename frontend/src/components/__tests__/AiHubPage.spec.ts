@@ -2,7 +2,11 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AiHubPage from '../AiHubPage.vue'
 
-const { replace, route } = vi.hoisted(() => ({
+const { push, replace, route } = vi.hoisted(() => ({
+  push: vi.fn<(location: {
+    path: string
+    query: Record<string, string>
+  }) => void>(),
   replace: vi.fn<(location: {
     path: string
     query: Record<string, string>
@@ -12,7 +16,7 @@ const { replace, route } = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   useRoute: () => route,
-  useRouter: () => ({ replace }),
+  useRouter: () => ({ push, replace }),
 }))
 
 describe('AiHubPage', () => {
@@ -21,12 +25,12 @@ describe('AiHubPage', () => {
     route.query = {}
   })
 
-  it('reúne as sete ferramentas e deixa o Hunter explicar a Central IA', async () => {
+  it('reúne as seis ferramentas e deixa o Hunter explicar a Central IA', async () => {
     const wrapper = mount(AiHubPage, {
       props: { locale: 'pt-BR' },
     })
 
-    expect(wrapper.findAll('.ai-feature-card')).toHaveLength(7)
+    expect(wrapper.findAll('.ai-feature-card')).toHaveLength(6)
     expect(wrapper.text()).toContain('Central IA')
     expect(wrapper.text()).toContain('eu vou te explicando')
 
@@ -37,9 +41,10 @@ describe('AiHubPage', () => {
     )
 
     await analysisCard?.trigger('click')
-    expect(replace).toHaveBeenCalledWith({
+    expect(push).toHaveBeenCalledWith({
       path: '/central-ia',
       query: { section: 'analysis' },
     })
+    expect(replace).not.toHaveBeenCalled()
   })
 })

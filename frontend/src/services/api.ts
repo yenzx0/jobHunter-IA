@@ -161,6 +161,24 @@ export type AutomationSettings = {
   active: boolean
 }
 
+export type AutomationSettingsAutofillResult = {
+  settings: AutomationSettings
+  suggestions: Pick<
+    AutomationSettings,
+    'allowedRoles' | 'allowedLocations' | 'allowedWorkModes' | 'allowedEmploymentTypes'
+  > & {
+    profile: {
+      desiredRole: string
+      city: string
+      bio: string
+      skills: string
+      experienceSummary: string
+      workPreference: string
+    }
+  }
+  profileUpdated: boolean
+}
+
 export type ResumeVersion = {
   id: string
   name: string
@@ -509,6 +527,18 @@ export async function createKnowledgeDocument(input: {
   return response.data
 }
 
+export async function uploadKnowledgePdf(file: File, documentType = 'OTHER') {
+  const formData = new FormData()
+  formData.append('document', file)
+  formData.append('documentType', documentType)
+  const response = await request<ApiEnvelope<KnowledgeDocument>>(
+    '/knowledge/documents/pdf',
+    { method: 'POST', body: formData },
+    true,
+  )
+  return response.data
+}
+
 export async function importProfileKnowledge() {
   const response = await request<ApiEnvelope<KnowledgeDocument>>(
     '/knowledge/import-profile',
@@ -607,6 +637,15 @@ export async function updateAutomationSettings(input: Partial<AutomationSettings
   const response = await request<ApiEnvelope<AutomationSettings>>(
     '/automation/settings',
     { method: 'PATCH', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function autofillAutomationSettings() {
+  const response = await request<ApiEnvelope<AutomationSettingsAutofillResult>>(
+    '/automation/settings/autofill',
+    { method: 'POST' },
     true,
   )
   return response.data

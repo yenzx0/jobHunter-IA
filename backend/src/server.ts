@@ -47,7 +47,11 @@ const ragService = new RagService(
   env.RAG_MAX_CONTEXT_CHARACTERS,
 )
 const applicationAnswerService = new ApplicationAnswerService(prisma, auditService)
-const automationSettingsService = new AutomationSettingsService(prisma, auditService)
+const automationSettingsService = new AutomationSettingsService(
+  prisma,
+  auditService,
+  geminiService,
+)
 const resumeVersionService = new ResumeVersionService(prisma)
 const resumeService = new ResumeService(prisma)
 const vacancyService = new VacancyService(

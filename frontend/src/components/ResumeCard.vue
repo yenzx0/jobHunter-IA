@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import {
   ApiError,
+  autofillAutomationSettings,
   downloadResume,
   getResume,
   removeResume,
@@ -70,6 +71,13 @@ async function sendResume() {
 
   try {
     resume.value = await uploadResume(selectedFile.value)
+    try {
+      await autofillAutomationSettings()
+      window.dispatchEvent(new CustomEvent('jobhunter:preferences-autofilled'))
+      window.dispatchEvent(new CustomEvent('jobhunter:profile-autofilled'))
+    } catch {
+      // O currículo permanece salvo mesmo se o Gemini estiver temporariamente indisponível.
+    }
     selectedFile.value = null
     if (fileInput.value) fileInput.value.value = ''
   } catch (error) {

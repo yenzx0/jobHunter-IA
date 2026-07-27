@@ -56,6 +56,26 @@ export type VacancyAnalysisInput = {
   }>
 }
 
+export type AutomationPreferencesInput = {
+  profile: {
+    desiredRole: string | null
+    city: string | null
+    bio: string | null
+    skills: string | null
+    experienceSummary: string | null
+    workPreference: string | null
+  }
+  knowledge: Array<{
+    title: string
+    documentType: string
+    content: string
+  }>
+  resume: {
+    mimeType: string
+    data: Uint8Array
+  } | null
+}
+
 export type GeminiServiceConfigInput = {
   apiKey?: string
   model?: string
