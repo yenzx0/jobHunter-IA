@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   ApiError,
   createAnalysis,
@@ -12,6 +13,7 @@ import {
 import { compatibilityLabel as getCompatibilityLabel } from '@/utils/compatibility'
 
 const props = defineProps<{ locale: 'pt-BR' | 'en' }>()
+const route = useRoute()
 const analyses = ref<VacancyAnalysis[]>([])
 const expandedAnalysisId = ref<string | null>(null)
 const isLoading = ref(true)
@@ -207,7 +209,26 @@ async function retryExistingAnalysis(id: string) {
   }
 }
 
-onMounted(loadAnalyses)
+function fillFromRoute() {
+  const fields = [
+    'role',
+    'company',
+    'platform',
+    'location',
+    'workModel',
+    'jobUrl',
+    'description',
+  ] as const
+  for (const field of fields) {
+    const value = route.query[field]
+    if (typeof value === 'string') form[field] = value
+  }
+}
+
+onMounted(() => {
+  fillFromRoute()
+  void loadAnalyses()
+})
 </script>
 
 <template>

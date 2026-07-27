@@ -23,6 +23,8 @@ import { createAutomationSettingsRouter } from './modules/automation-settings/au
 import type { AutomationSettingsService } from './modules/automation-settings/automation-settings.service.js'
 import { createResumeVersionRouter } from './modules/resume-versions/resume-version.routes.js'
 import type { ResumeVersionService } from './modules/resume-versions/resume-version.service.js'
+import { createAutomationRouter } from './automation/automation.routes.js'
+import type { AutomationService } from './automation/automation.service.js'
 
 type AppOptions = {
   authService?: AuthService
@@ -37,6 +39,7 @@ type AppOptions = {
   applicationAnswerService?: ApplicationAnswerService
   automationSettingsService?: AutomationSettingsService
   resumeVersionService?: ResumeVersionService
+  automationService?: AutomationService
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -104,6 +107,12 @@ export function createApp(options: AppOptions = {}) {
     app.use(
       '/api/resumes',
       createResumeVersionRouter(options.resumeVersionService, options.jwtSecret),
+    )
+  }
+  if (options.automationService && options.jwtSecret) {
+    app.use(
+      '/api/automation',
+      createAutomationRouter(options.automationService, options.jwtSecret),
     )
   }
 

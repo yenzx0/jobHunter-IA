@@ -5,6 +5,7 @@ import AiAnalysisPage from '@/components/AiAnalysisPage.vue'
 import ApplicationAnswersPage from '@/components/ApplicationAnswersPage.vue'
 import AuditPage from '@/components/AuditPage.vue'
 import AutomationSettingsPage from '@/components/AutomationSettingsPage.vue'
+import AssistedApplicationsPage from '@/components/AssistedApplicationsPage.vue'
 import KnowledgePage from '@/components/KnowledgePage.vue'
 import VacanciesPage from '@/components/VacanciesPage.vue'
 
@@ -17,6 +18,7 @@ type AiHubSection =
   | 'answers'
   | 'audit'
   | 'preferences'
+  | 'assisted'
 
 type AiFeature = {
   id: Exclude<AiHubSection, 'overview'>
@@ -35,6 +37,19 @@ const tr = (portuguese: string, english: string) =>
   props.locale === 'pt-BR' ? portuguese : english
 
 const features = computed<AiFeature[]>(() => [
+  {
+    id: 'assisted',
+    icon: '↗',
+    title: tr('Candidatura assistida', 'Assisted application'),
+    description: tr(
+      'Teste busca, preparação, revisão e preenchimento em uma plataforma local segura.',
+      'Test search, preparation, review, and form filling on a safe local platform.',
+    ),
+    hunterTip: tr(
+      'Eu preparo o rascunho e seleciono o currículo, mas só continuo depois da sua aprovação.',
+      'I prepare the draft and select the resume, but continue only after your approval.',
+    ),
+  },
   {
     id: 'analysis',
     icon: '✦',
@@ -123,6 +138,7 @@ const sectionIds = new Set<AiHubSection>([
   'answers',
   'audit',
   'preferences',
+  'assisted',
 ])
 
 const activeSection = computed<AiHubSection>(() => {
@@ -279,6 +295,10 @@ function clearFeaturePreview(section: Exclude<AiHubSection, 'overview'>) {
       <Transition name="ai-tool" mode="out-in">
         <div :key="activeSection" class="ai-tool-content">
           <AiAnalysisPage v-if="activeSection === 'analysis'" :locale="locale" />
+          <AssistedApplicationsPage
+            v-else-if="activeSection === 'assisted'"
+            :locale="locale"
+          />
           <VacanciesPage v-else-if="activeSection === 'vacancies'" :locale="locale" />
           <KnowledgePage v-else-if="activeSection === 'knowledge'" :locale="locale" />
           <ApplicationAnswersPage v-else-if="activeSection === 'answers'" :locale="locale" />

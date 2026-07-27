@@ -179,6 +179,65 @@ export type AutomationSettingsAutofillResult = {
   profileUpdated: boolean
 }
 
+export type AssistedApplicationDraft = {
+  platform: string
+  vacancyExternalId: string
+  jobUrl: string
+  role: string
+  company: string
+  candidateName: string
+  candidateEmail: string
+  resumeId: string
+  resumeName: string
+  applicationMessage: string
+  questions: Array<{
+    id: string
+    label: string
+    answer: string | null
+    source: 'PROFILE' | 'APPROVED_ANSWER' | 'MANUAL'
+    requiresManualReview: boolean
+    sensitive: boolean
+  }>
+  requiresCaptcha: boolean
+  requiresAuthentication: boolean
+  manualActionReasons: string[]
+}
+
+export type AssistedApplication = {
+  id: string
+  company: string
+  role: string
+  location: string
+  mode: string
+  status: string
+  jobUrl: string | null
+  notes: string | null
+  vacancyId: string | null
+  preparation: {
+    draft: AssistedApplicationDraft
+    approval: {
+      required: true
+      approved: boolean
+      approvedAt: string | null
+      approvedBy: string | null
+    }
+    submission?: {
+      status: string
+      submittedAt: string | null
+      message: string
+      manualActionReasons: string[]
+    }
+  }
+  createdAt: string
+  updatedAt: string
+}
+
+export type LocalJobSearchResult = {
+  simulated: true
+  platform: 'LOCAL_TEST'
+  vacancies: JobVacancy[]
+}
+
 export type ResumeVersion = {
   id: string
   name: string
@@ -645,6 +704,57 @@ export async function updateAutomationSettings(input: Partial<AutomationSettings
 export async function autofillAutomationSettings() {
   const response = await request<ApiEnvelope<AutomationSettingsAutofillResult>>(
     '/automation/settings/autofill',
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function searchLocalTestJobs(input: {
+  query?: string
+  roles?: string[]
+  locations?: string[]
+  workModels?: string[]
+  limit?: number
+}) {
+  const response = await request<ApiEnvelope<LocalJobSearchResult>>(
+    '/automation/test/search',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function listAssistedApplications() {
+  const response = await request<ApiEnvelope<AssistedApplication[]>>(
+    '/automation/reviews',
+    {},
+    true,
+  )
+  return response.data
+}
+
+export async function prepareAssistedApplication(vacancyId: string) {
+  const response = await request<ApiEnvelope<AssistedApplication>>(
+    `/automation/vacancies/${vacancyId}/prepare`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function approveAssistedApplication(applicationId: string) {
+  const response = await request<ApiEnvelope<AssistedApplication>>(
+    `/automation/applications/${applicationId}/approve`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function simulateAssistedApplicationSubmission(applicationId: string) {
+  const response = await request<ApiEnvelope<AssistedApplication>>(
+    `/automation/applications/${applicationId}/simulate-submit`,
     { method: 'POST' },
     true,
   )

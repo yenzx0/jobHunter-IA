@@ -8,7 +8,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "type-check": "tsc --noEmit",
-    "test": "tsx --test src/app.test.ts src/ai/gemini-service.test.ts src/ai/gemini-automation-preferences.test.ts src/routes/analysis.routes.test.ts src/scoring/vacancy-score.test.ts src/analysis/analysis-result.test.ts src/audit/audit-sanitizer.test.ts src/services/audit.service.test.ts src/modules/knowledge/knowledge.utils.test.ts src/modules/knowledge/knowledge.service.test.ts src/modules/rag/rag-retriever.test.ts src/modules/rag/rag-prompts.test.ts src/modules/application-answers/application-answer.service.test.ts",
+    "test": "tsx --test src/app.test.ts src/ai/gemini-service.test.ts src/ai/gemini-automation-preferences.test.ts src/routes/analysis.routes.test.ts src/scoring/vacancy-score.test.ts src/analysis/analysis-result.test.ts src/audit/audit-sanitizer.test.ts src/services/audit.service.test.ts src/modules/knowledge/knowledge.utils.test.ts src/modules/knowledge/knowledge.service.test.ts src/modules/rag/rag-retriever.test.ts src/modules/rag/rag-prompts.test.ts src/modules/application-answers/application-answer.service.test.ts src/automation/automation.service.test.ts",
     "db:check": "tsx src/scripts/check-database.ts",
     "features:check": "tsx src/scripts/check-professional-features.ts",
     "prisma:generate": "prisma generate",
@@ -28,6 +28,7 @@
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.2.0",
+    "playwright": "^1.62.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
