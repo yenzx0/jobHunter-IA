@@ -104,11 +104,81 @@ export type AuditEntry = {
   createdAt: string
 }
 
+export type KnowledgeDocument = {
+  id: string
+  title: string
+  description: string | null
+  documentType: string
+  sourceType: string
+  visibility: string
+  status: string
+  createdAt: string
+  updatedAt: string
+  _count: { chunks: number }
+}
+
+export type KnowledgeDocumentDetail = KnowledgeDocument & {
+  originalText: string
+  chunks: Array<{
+    id: string
+    content: string
+    category: string
+    confidence: string
+    visibility: string
+    allowedUses: string[]
+  }>
+}
+
+export type ApplicationAnswer = {
+  id: string
+  originalQuestion: string
+  answerType: string
+  answerValue: string
+  category: string
+  confidence: string
+  allowedAutoSubmit: boolean
+  sensitive: boolean
+  active: boolean
+}
+
+export type AutomationSettings = {
+  id: string
+  mode: 'MANUAL' | 'ASSISTED' | 'AUTOMATIC'
+  minimumCompatibility: number
+  maximumApplicationsPerDay: number
+  allowedRoles: string[]
+  excludedRoles: string[]
+  allowedLocations: string[]
+  allowedWorkModes: string[]
+  allowedEmploymentTypes: string[]
+  minimumSalary: number | null
+  allowUnknownSalary: boolean
+  allowNightShift: boolean
+  allowTravel: boolean
+  allowRelocation: boolean
+  requireReviewForOpenQuestions: boolean
+  requireReviewBeforeSubmission: true
+  active: boolean
+}
+
+export type ResumeVersion = {
+  id: string
+  name: string
+  targetRole: string | null
+  language: 'pt-BR' | 'en'
+  structuredContent: Record<string, unknown>
+  version: number
+  isDefault: boolean
+  isActive: boolean
+  updatedAt: string
+}
+
 export type ApiApplication = Omit<ApplicationDraft, 'jobUrl' | 'notes'> & {
   id: string
   userId: string
   jobUrl: string | null
   notes: string | null
+  interviewAt: string | null
   createdAt: string
   updatedAt: string
 }
@@ -401,6 +471,185 @@ export async function listAuditEntries(filters: {
   const response = await request<ApiEnvelope<AuditEntry[]>>(
     `/audit${suffix}`,
     {},
+    true,
+  )
+  return response.data
+}
+
+export async function listKnowledgeDocuments() {
+  const response = await request<ApiEnvelope<KnowledgeDocument[]>>('/knowledge/documents', {}, true)
+  return response.data
+}
+
+export async function getKnowledgeDocument(id: string) {
+  const response = await request<ApiEnvelope<KnowledgeDocumentDetail>>(
+    `/knowledge/documents/${id}`,
+    {},
+    true,
+  )
+  return response.data
+}
+
+export async function createKnowledgeDocument(input: {
+  title: string
+  description?: string
+  documentType: string
+  sourceType: string
+  sourceName?: string
+  originalText: string
+  visibility: string
+  confidence: string
+  allowedUses: string[]
+}) {
+  const response = await request<ApiEnvelope<KnowledgeDocument>>(
+    '/knowledge/documents',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function importProfileKnowledge() {
+  const response = await request<ApiEnvelope<KnowledgeDocument>>(
+    '/knowledge/import-profile',
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function removeKnowledgeDocument(id: string) {
+  await request<null>(`/knowledge/documents/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function updateKnowledgeDocument(
+  id: string,
+  input: {
+    title?: string
+    originalText?: string
+    documentType?: string
+    visibility?: string
+    confidence?: string
+    allowedUses?: string[]
+  },
+) {
+  const response = await request<ApiEnvelope<KnowledgeDocument>>(
+    `/knowledge/documents/${id}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function queryKnowledge(input: {
+  query: string
+  purpose: string
+  language: 'pt-BR' | 'en'
+  jobDescription?: string
+}) {
+  const response = await request<ApiEnvelope<{
+    answer: string
+    sources: Array<{ chunkId: string; title: string; category: string; confidence: string }>
+  }>>('/rag/query', { method: 'POST', body: JSON.stringify(input) }, true)
+  return response.data
+}
+
+export async function listApplicationAnswers() {
+  const response = await request<ApiEnvelope<ApplicationAnswer[]>>('/application-answers', {}, true)
+  return response.data
+}
+
+export async function createApplicationAnswer(input: {
+  originalQuestion: string
+  answerType?: string
+  answerValue: string
+  category: string
+  confidence: string
+  sensitive: boolean
+  allowedAutoSubmit: boolean
+  active?: boolean
+}) {
+  const response = await request<ApiEnvelope<ApplicationAnswer>>(
+    '/application-answers',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function removeApplicationAnswer(id: string) {
+  await request<null>(`/application-answers/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function updateApplicationAnswer(id: string, input: Partial<{
+  originalQuestion: string
+  answerValue: string
+  category: string
+  confidence: string
+  sensitive: boolean
+  allowedAutoSubmit: boolean
+  active: boolean
+}>) {
+  const response = await request<ApiEnvelope<ApplicationAnswer>>(
+    `/application-answers/${id}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function getAutomationSettings() {
+  const response = await request<ApiEnvelope<AutomationSettings>>('/automation/settings', {}, true)
+  return response.data
+}
+
+export async function updateAutomationSettings(input: Partial<AutomationSettings>) {
+  const response = await request<ApiEnvelope<AutomationSettings>>(
+    '/automation/settings',
+    { method: 'PATCH', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function listResumeVersions() {
+  const response = await request<ApiEnvelope<ResumeVersion[]>>('/resumes', {}, true)
+  return response.data
+}
+
+export async function createResumeVersion(input: {
+  name: string
+  targetRole: string
+  language: 'pt-BR' | 'en'
+  structuredContent: Record<string, unknown>
+  isDefault: boolean
+}) {
+  const response = await request<ApiEnvelope<ResumeVersion>>(
+    '/resumes',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function removeResumeVersion(id: string) {
+  await request<null>(`/resumes/${id}`, { method: 'DELETE' }, true)
+}
+
+export async function updateResumeVersion(
+  id: string,
+  input: Partial<{
+    name: string
+    targetRole: string
+    language: 'pt-BR' | 'en'
+    structuredContent: Record<string, unknown>
+    isDefault: boolean
+    isActive: boolean
+  }>,
+) {
+  const response = await request<ApiEnvelope<ResumeVersion>>(
+    `/resumes/${id}`,
+    { method: 'PATCH', body: JSON.stringify(input) },
     true,
   )
   return response.data

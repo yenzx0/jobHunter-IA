@@ -30,22 +30,45 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
-      path: '/analise-ia',
-      name: 'ai-analysis',
+      path: '/central-ia',
+      name: 'ai-hub',
       component: HomeView,
       meta: { requiresAuth: true },
+    },
+    {
+      path: '/analise-ia',
+      name: 'ai-analysis',
+      redirect: { path: '/central-ia', query: { section: 'analysis' } },
     },
     {
       path: '/vagas',
       name: 'vacancies',
-      component: HomeView,
-      meta: { requiresAuth: true },
+      redirect: { path: '/central-ia', query: { section: 'vacancies' } },
     },
     {
       path: '/auditoria',
       name: 'audit',
-      component: HomeView,
-      meta: { requiresAuth: true },
+      redirect: { path: '/central-ia', query: { section: 'audit' } },
+    },
+    {
+      path: '/base-conhecimento',
+      name: 'knowledge',
+      redirect: { path: '/central-ia', query: { section: 'knowledge' } },
+    },
+    {
+      path: '/respostas',
+      name: 'application-answers',
+      redirect: { path: '/central-ia', query: { section: 'answers' } },
+    },
+    {
+      path: '/configuracoes-automacao',
+      name: 'automation-settings',
+      redirect: { path: '/central-ia', query: { section: 'preferences' } },
+    },
+    {
+      path: '/curriculos',
+      name: 'resume-versions',
+      redirect: { path: '/central-ia', query: { section: 'resumes' } },
     },
     {
       path: '/entrar',

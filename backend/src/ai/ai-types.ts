@@ -1,4 +1,5 @@
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
+export const DEFAULT_GEMINI_EMBEDDING_MODEL = 'gemini-embedding-001'
 export const DEFAULT_GEMINI_TIMEOUT_MS = 120_000
 
 export type VacancyScoreBreakdown = {
@@ -47,10 +48,17 @@ export type VacancyAnalysisInput = {
     mimeType: string
     data: Uint8Array
   } | null
+  professionalContext?: Array<{
+    chunkId: string
+    category: string
+    confidence: string
+    content: string
+  }>
 }
 
 export type GeminiServiceConfigInput = {
   apiKey?: string
   model?: string
+  embeddingModel?: string
   timeoutMs?: number | string
 }

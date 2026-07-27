@@ -13,6 +13,16 @@ import type { AuthService } from './services/auth.service.js'
 import type { ResumeService } from './services/resume.service.js'
 import type { AuditService } from './services/audit.service.js'
 import type { VacancyService } from './services/vacancy.service.js'
+import { createKnowledgeRouter } from './modules/knowledge/knowledge.routes.js'
+import type { KnowledgeService } from './modules/knowledge/knowledge.service.js'
+import { createRagRouter } from './modules/rag/rag.routes.js'
+import type { RagService } from './modules/rag/rag.service.js'
+import { createApplicationAnswerRouter } from './modules/application-answers/application-answer.routes.js'
+import type { ApplicationAnswerService } from './modules/application-answers/application-answer.service.js'
+import { createAutomationSettingsRouter } from './modules/automation-settings/automation-settings.routes.js'
+import type { AutomationSettingsService } from './modules/automation-settings/automation-settings.service.js'
+import { createResumeVersionRouter } from './modules/resume-versions/resume-version.routes.js'
+import type { ResumeVersionService } from './modules/resume-versions/resume-version.service.js'
 
 type AppOptions = {
   authService?: AuthService
@@ -22,6 +32,11 @@ type AppOptions = {
   resumeService?: ResumeService
   auditService?: AuditService
   vacancyService?: VacancyService
+  knowledgeService?: KnowledgeService
+  ragService?: RagService
+  applicationAnswerService?: ApplicationAnswerService
+  automationSettingsService?: AutomationSettingsService
+  resumeVersionService?: ResumeVersionService
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -66,6 +81,30 @@ export function createApp(options: AppOptions = {}) {
   }
   if (options.auditService && options.jwtSecret) {
     app.use('/api/audit', createAuditRouter(options.auditService, options.jwtSecret))
+  }
+  if (options.knowledgeService && options.jwtSecret) {
+    app.use('/api/knowledge', createKnowledgeRouter(options.knowledgeService, options.jwtSecret))
+  }
+  if (options.ragService && options.jwtSecret) {
+    app.use('/api/rag', createRagRouter(options.ragService, options.jwtSecret))
+  }
+  if (options.applicationAnswerService && options.jwtSecret) {
+    app.use(
+      '/api/application-answers',
+      createApplicationAnswerRouter(options.applicationAnswerService, options.jwtSecret),
+    )
+  }
+  if (options.automationSettingsService && options.jwtSecret) {
+    app.use(
+      '/api/automation/settings',
+      createAutomationSettingsRouter(options.automationSettingsService, options.jwtSecret),
+    )
+  }
+  if (options.resumeVersionService && options.jwtSecret) {
+    app.use(
+      '/api/resumes',
+      createResumeVersionRouter(options.resumeVersionService, options.jwtSecret),
+    )
   }
 
   app.use((_request, response) => {

@@ -72,12 +72,25 @@ test('API permite cadastrar, listar, editar e excluir uma candidatura', async (c
   const updateResponse = await fetch(`${baseUrl}/${createdBody.data.id}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ status: 'Entrevista' }),
+    body: JSON.stringify({
+      status: 'Entrevista',
+      interviewAt: '2026-08-03T17:30:00.000Z',
+      preparation: ['RESEARCH_COMPANY', 'REVIEW_JOB'],
+    }),
   })
   const updatedBody = await updateResponse.json()
 
   assert.equal(updateResponse.status, 200)
   assert.equal(updatedBody.data.status, 'Entrevista')
+  assert.equal(updatedBody.data.interviewAt, '2026-08-03T17:30:00.000Z')
+  assert.deepEqual(updatedBody.data.preparation, ['RESEARCH_COMPANY', 'REVIEW_JOB'])
+
+  const invalidPreparationResponse = await fetch(`${baseUrl}/${createdBody.data.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ preparation: ['INVENTAR_EXPERIENCIA'] }),
+  })
+  assert.equal(invalidPreparationResponse.status, 400)
 
   const deleteResponse = await fetch(`${baseUrl}/${createdBody.data.id}`, {
     method: 'DELETE',

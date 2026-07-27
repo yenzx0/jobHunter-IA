@@ -34,7 +34,9 @@ candidaturas sem misturar seus dados com os de outros usuários.
 ## O que já funciona
 
 - painel responsivo de candidaturas;
-- páginas próprias para candidaturas, vagas salvas, análise IA e perfil;
+- menu principal compacto com candidaturas, vagas salvas, Central IA e perfil;
+- Central IA reunindo análise, vagas, conhecimento, currículos, respostas,
+  auditoria e preferências;
 - barra de navegação inferior fixa no celular;
 - temas claro e escuro com transição animada;
 - interface em português e inglês;
@@ -51,11 +53,22 @@ candidaturas sem misturar seus dados com os de outros usuários.
 - senhas protegidas com hash bcrypt;
 - sessão autenticada com JWT;
 - criação, listagem, edição e exclusão de candidaturas;
+- agendamento de entrevistas e checklist de preparação persistido;
+- cartão de próxima entrevista e gráfico semanal calculados com dados reais;
 - dados persistidos no MySQL por meio do Prisma;
 - separação das candidaturas por usuário;
 - busca e filtros por status;
 - validação dos dados no frontend e no backend;
 - testes automatizados da API.
+- base de conhecimento pessoal com documentos confirmados, divisão em chunks,
+  embeddings do Gemini e busca lexical de segurança;
+- consulta RAG com fontes, isolamento por usuário e proteção contra instruções
+  maliciosas encontradas nos documentos;
+- enriquecimento das análises de vagas com contexto profissional recuperado;
+- respostas aprovadas para perguntas de candidatura;
+- preferências e limites de automação armazenados, sem executar automações;
+- versões estruturadas de currículo por cargo-alvo;
+- páginas Vue para Base de conhecimento, Currículos, Respostas e Preferências.
 
 A integração usa exclusivamente o Google Gemini e só é chamada quando o usuário
 solicita uma análise. É necessária uma chave da Gemini API com cota disponível.
@@ -90,7 +103,7 @@ automaticamente nesta fase.
 23. Criação da barra inferior fixa para navegação no celular.
 24. Ampliação do perfil com informações profissionais.
 25. Implementação do envio, download, substituição e exclusão do currículo.
-26. Criação da aba Análise IA e da fila persistente de vagas.
+26. Criação da aba Análise IA e do histórico persistente de vagas.
 27. Configuração segura da chave do Gemini somente no backend.
 28. Integração com o SDK oficial `@google/genai` e envio do currículo PDF em Base64.
 29. Criação de uma resposta JSON estruturada, validada com Zod e persistida no MySQL.
@@ -100,6 +113,46 @@ automaticamente nesta fase.
 33. Compatibilidade de leitura para análises antigas, sem apagar o histórico.
 34. Criação da auditoria sanitizada e isolada por usuário.
 35. Criação dos painéis de vagas e auditoria no Vue.
+36. Criação da Fase 1 do assistente pessoal: documentos, chunks, embeddings e RAG.
+37. Integração do contexto recuperado com a análise de vagas e sua auditoria.
+38. Criação de respostas aprovadas, preferências seguras e versões de currículo.
+39. Criação das quatro telas correspondentes no frontend.
+
+## Fase 1 — assistente pessoal
+
+A Fase 1 adiciona uma base pessoal controlada pelo usuário. Nenhuma informação
+profissional foi colocada diretamente no código. O usuário pode importar os
+campos profissionais já confirmados no perfil ou cadastrar experiências,
+projetos, cursos e outras informações manualmente.
+
+```text
+Perfil ou conteúdo confirmado
+            |
+            v
+Normalização, hash e divisão em chunks
+            |
+            v
+Embedding com gemini-embedding-001
+            |
+            v
+KnowledgeDocument + KnowledgeChunk no MySQL
+            |
+            v
+Busca semântica com fallback lexical
+            |
+            v
+Contexto mínimo enviado ao Gemini
+```
+
+Os chunks possuem categoria, nível de confiança, visibilidade e usos
+permitidos. A recuperação sempre inclui o `userId` do JWT. Conteúdo privado não
+é usado em análise de vagas, e conteúdo pendente não recebe o mesmo peso de um
+fato confirmado. Se a geração de embedding falhar, o documento continua
+disponível e a busca usa correspondência lexical.
+
+As preferências de automação desta fase são somente configurações persistidas.
+Não existe buscador de vagas, scheduler, fila, worker, Playwright ou envio
+automático. A revisão humana antes de qualquer envio permanece obrigatória.
 
 ## Identidade visual
 
@@ -129,6 +182,9 @@ Prisma ORM            Google Gemini API
    v
 MySQL — banco jobhunter_ai
 ```
+
+O Gemini é usado no backend para análise estruturada, embeddings e perguntas
+RAG. A chave nunca é enviada ao Vue.
 
 ### Fluxo de autenticação
 
@@ -167,7 +223,19 @@ dependências e testes isolados.
 
 ## Modelo de dados
 
-O banco possui seis entidades principais:
+Além das entidades originais, a Fase 1 inclui:
+
+```text
+KnowledgeDocument  1 ─── N KnowledgeChunk
+ApplicationAnswer  N ─── 1 User
+AutomationSettings 1 ─── 1 User
+ResumeVersion      N ─── 1 User
+```
+
+`VacancyAnalysis` também registra os IDs dos chunks selecionados, modelo e
+versão do prompt, sem salvar o prompt completo nos logs.
+
+As entidades originais continuam sendo:
 
 ```text
 User
@@ -271,6 +339,7 @@ jobHunter IA/
 │       ├── config/           # Ambiente e conexão Prisma
 │       ├── controllers/      # Entrada e saída HTTP
 │       ├── middleware/       # Verificação do JWT
+│       ├── modules/          # Knowledge, RAG, respostas, preferências e currículos
 │       ├── repositories/     # Acesso aos dados
 │       ├── routes/           # Endereços da API
 │       ├── services/         # Regras de autenticação
@@ -355,7 +424,10 @@ DATABASE_NAME="jobhunter_ai"
 JWT_SECRET="UMA_CHAVE_LONGA_E_SECRETA"
 GEMINI_API_KEY="sua-chave-aqui"
 GEMINI_MODEL="gemini-3.5-flash-lite"
+GEMINI_EMBEDDING_MODEL="gemini-embedding-001"
 GEMINI_TIMEOUT_MS="120000"
+RAG_MAX_CHUNKS="8"
+RAG_MAX_CONTEXT_CHARACTERS="20000"
 MAX_APPLICATIONS_PER_DAY="10"
 MIN_COMPATIBILITY_SCORE="60"
 APPLICATION_MODE="review"
@@ -454,13 +526,78 @@ renovação de sessão.
 | Visão geral | `/` | Resumo do funil e candidaturas recentes |
 | Candidaturas | `/candidaturas` | Lista completa com busca, filtros, edição e exclusão |
 | Vagas salvas | `/vagas-salvas` | Oportunidades marcadas com o status `Salva` |
-| Painel de vagas | `/vagas` | Vagas analisadas, score, recomendação e requisitos |
-| Análise IA | `/analise-ia` | Compara perfil, currículo e vaga usando o Gemini |
-| Auditoria | `/auditoria` | Linha do tempo segura das ações do sistema |
+| Central IA | `/central-ia` | Reúne análise, vagas, conhecimento, currículos, respostas, auditoria e preferências |
 | Meu perfil | `/perfil` | Edição de nome/data de nascimento, idade calculada e encerramento da sessão |
 
 Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona para
 `/entrar`, e o backend continua validando o JWT nas operações de dados.
+
+Os endereços antigos `/vagas`, `/analise-ia`, `/auditoria`,
+`/base-conhecimento`, `/curriculos`, `/respostas` e
+`/configuracoes-automacao` continuam válidos. Eles redirecionam para a
+ferramenta correspondente dentro da Central IA.
+
+## Tutorial dentro do site
+
+Na primeira entrada autenticada, o JobHunter AI abre automaticamente um tour
+com 5 passos. Cada passo navega para a área real e explica sua finalidade,
+ações principais e cuidados importantes.
+
+O tutorial pode ser aberto novamente de duas formas:
+
+1. botão **Como usar o site** no final do menu lateral;
+2. botão **?** no topo do painel, disponível também no celular.
+
+Durante o tour, a aba explicada recebe um destaque animado e permanece visível
+ao fundo. O cartão de explicação é compacto e acompanha o item destacado.
+
+- **Próxima** avança e abre a próxima área;
+- **Voltar** retorna para a explicação anterior;
+- **×** fecha o tutorial;
+- os pontos permitem ir diretamente para qualquer passo;
+- as setas esquerda e direita do teclado navegam entre os passos;
+- `Esc` fecha o tour.
+
+### Explicação aba por aba
+
+| Aba | O que fazer |
+| --- | --- |
+| Visão geral | Conferir números principais e candidaturas recentes |
+| Candidaturas | Cadastrar, buscar, editar e acompanhar processos |
+| Vagas salvas | Separar oportunidades para avaliar depois |
+| Central IA | Abrir ferramentas de análise, vagas, conhecimento, currículos, respostas, auditoria e preferências |
+| Meu perfil | Atualizar dados pessoais e profissionais ou encerrar a sessão |
+
+O navegador guarda apenas a informação de que o tour já foi visto. Nenhum dado
+pessoal é incluído nesse controle.
+
+### Hunter dentro da Central IA
+
+Ao entrar em `/central-ia`, o Hunter apresenta sete cartões. Quando a pessoa
+abre uma ferramenta, o balão do Hunter muda para explicar:
+
+- o que a ferramenta faz;
+- quais dados ela utiliza;
+- quando é necessária revisão humana;
+- quais cuidados de segurança continuam ativos.
+
+Dentro de uma ferramenta, use **Trocar ferramenta** para navegar sem voltar ao
+menu lateral ou **Ver todas** para retornar aos cartões da Central IA.
+
+### Próxima entrevista e ritmo semanal
+
+Na **Visão geral**, os dois cartões inferiores não usam dados de demonstração:
+
+1. ao editar uma candidatura e selecionar o status **Entrevista**, informe a
+   data e a hora;
+2. o cartão **Próximo passo** escolhe automaticamente a entrevista futura mais
+   próxima;
+3. **Ver preparação** abre cinco tarefas que podem ser marcadas e desmarcadas;
+4. cada mudança do checklist é salva no MySQL;
+5. o cartão **Seu ritmo** conta criações e atualizações dos últimos sete dias.
+
+Quando nenhuma entrevista estiver agendada, o próprio cartão oferece o botão
+**Registrar entrevista**.
 
 ## Rotas da API
 
@@ -518,6 +655,24 @@ Todas essas páginas exigem uma sessão válida. Sem token, o Vue redireciona pa
 | Método | Rota | Autenticação | Finalidade |
 | --- | --- | --- | --- |
 | `GET` | `/api/audit` | Sim | Lista eventos do usuário com filtros seguros |
+
+### Base pessoal e RAG
+
+| Método | Rota | Finalidade |
+| --- | --- | --- |
+| `GET/POST` | `/api/knowledge/documents` | Lista ou cria documentos do usuário |
+| `GET/PATCH/DELETE` | `/api/knowledge/documents/:id` | Consulta, corrige ou exclui um documento |
+| `POST` | `/api/knowledge/import-profile` | Importa os campos profissionais do perfil |
+| `GET` | `/api/rag/search` | Recupera chunks autorizados |
+| `POST` | `/api/rag/query` | Responde usando somente o contexto recuperado |
+| `GET/POST` | `/api/application-answers` | Lista ou cria respostas aprovadas |
+| `PATCH/DELETE` | `/api/application-answers/:id` | Corrige ou exclui uma resposta |
+| `GET/PATCH/PUT` | `/api/automation/settings` | Consulta ou salva preferências seguras |
+| `GET/POST` | `/api/resumes` | Lista ou cria versões estruturadas |
+| `GET/PATCH/DELETE` | `/api/resumes/:id` | Consulta, corrige ou exclui uma versão |
+| `POST` | `/api/resumes/:id/set-default` | Define a versão padrão |
+
+Todas essas rotas exigem JWT e limitam as consultas ao usuário autenticado.
 
 O corpo do `POST /api/analyses` contém cargo, empresa, link opcional, descrição
 da vaga e idioma. Durante o processamento, o registro usa o status
@@ -748,11 +903,18 @@ Body:
 ```json
 {
   "status": "Entrevista",
+  "interviewAt": "2026-08-03T17:30:00.000Z",
+  "preparation": [
+    "RESEARCH_COMPANY",
+    "REVIEW_JOB"
+  ],
   "notes": "Entrevista marcada para segunda-feira."
 }
 ```
 
-Resposta esperada: `200 OK`.
+Resposta esperada: `200 OK`. `interviewAt` usa o formato ISO enviado pelo
+frontend. As tarefas aceitas são `RESEARCH_COMPANY`, `REVIEW_JOB`,
+`PREPARE_INTRO`, `PREPARE_QUESTIONS` e `CHECK_EQUIPMENT`.
 
 ### 9. Excluir uma candidatura
 
@@ -934,7 +1096,7 @@ automaticamente.
 
 ## Testes e validações realizadas
 
-O backend possui 32 cenários automatizados:
+O backend possui 43 cenários automatizados:
 
 1. a rota `/api/health` responde corretamente;
 2. uma candidatura pode ser criada, listada, editada e excluída;
@@ -950,6 +1112,8 @@ O backend possui 32 cenários automatizados:
 12. pesos, limites, classificação e requisito obrigatório do score;
 13. conversão segura de análises antigas;
 14. sanitização e isolamento por usuário da auditoria.
+15. embeddings simulados, chunking, hashes e similaridade;
+16. isolamento, visibilidade, finalidade e fallback lexical do RAG.
 
 Executar:
 
@@ -961,10 +1125,13 @@ npm.cmd test
 Resultado verificado:
 
 ```text
-tests 32
-pass 32
+tests 43
+pass 43
 fail 0
 ```
+
+O frontend possui 7 testes unitários aprovados, incluindo o fluxo inicial da
+Base de conhecimento e navegação do tutorial. Nenhum teste chama o Gemini real.
 
 Também foram aprovados:
 
@@ -1000,6 +1167,7 @@ Também foram aprovados:
 - [x] rotas protegidas com JWT;
 - [x] senhas com hash bcrypt;
 - [x] candidaturas persistidas no MySQL;
+- [x] próxima entrevista, checklist de preparação e ritmo semanal com dados reais;
 - [x] integração entre frontend e backend;
 - [x] testes de autenticação e isolamento por usuário;
 - [x] perfil profissional;
@@ -1010,7 +1178,9 @@ Também foram aprovados:
 - [x] painel próprio de vagas com score determinístico;
 - [x] auditoria base sanitizada e isolada por usuário;
 - [x] revisão humana obrigatória indicada nas ações de IA;
-- [ ] base de conhecimento pessoal com RAG;
+- [x] base de conhecimento pessoal com RAG;
+- [x] respostas aprovadas e preferências seguras;
+- [x] versões estruturadas de currículo;
 - [ ] recuperação de senha;
 - [ ] histórico das mudanças de etapa;
 - [ ] automações responsáveis com Playwright;
@@ -1018,12 +1188,11 @@ Também foram aprovados:
 
 ## Próximas etapas
 
-1. aguardar a aprovação da Fase 1;
-2. implementar a base de conhecimento pessoal com documentos e busca semântica;
-3. criar revisão e correção das informações extraídas;
-4. somente depois preparar um adaptador genérico de automação local;
-5. manter revisão humana obrigatória antes de qualquer envio futuro;
-6. preparar a publicação com banco, arquivos e segredos de produção.
+1. validar e aprovar a Fase 1;
+2. somente após aprovação, planejar a Fase 2 de descoberta de vagas;
+3. manter revisão humana obrigatória antes de qualquer envio futuro;
+4. preparar adaptadores e Playwright apenas em uma fase posterior;
+5. preparar a publicação com banco, arquivos e segredos de produção.
 
 ## Princípios
 

@@ -45,12 +45,13 @@ const validInput: VacancyAnalysisInput = {
 
 function createService(
   generateContent: GeminiGenerateContent,
-  config: { model?: string; timeoutMs?: number } = {},
+  config: { model?: string; embeddingModel?: string; timeoutMs?: number } = {},
 ) {
   return new GeminiService(
     {
       apiKey: 'test-key',
       model: config.model,
+      embeddingModel: config.embeddingModel,
       timeoutMs: config.timeoutMs ?? 1000,
     },
     { generateContent },
@@ -75,14 +76,40 @@ test('aceita uma configuração válida', () => {
     parseGeminiConfig({
       apiKey: 'test-key',
       model: 'gemini-test',
+      embeddingModel: 'embedding-test',
       timeoutMs: '1500',
     }),
     {
       apiKey: 'test-key',
       model: 'gemini-test',
+      embeddingModel: 'embedding-test',
       timeoutMs: 1500,
     },
   )
+})
+
+test('gera embeddings com o modelo configurado sem chamada real', async () => {
+  let receivedModel = ''
+  const service = new GeminiService(
+    {
+      apiKey: 'test-key',
+      embeddingModel: 'embedding-from-env',
+      timeoutMs: 1000,
+    },
+    {
+      generateContent: async () => ({ text: JSON.stringify(validResult) }),
+      embedContent: async (parameters) => {
+        receivedModel = parameters.model
+        return { embeddings: [{ values: [0.1, 0.2, 0.3] }] }
+      },
+    },
+  )
+
+  assert.deepEqual(
+    await service.embedTexts(['Vue e TypeScript'], 'RETRIEVAL_DOCUMENT'),
+    [[0.1, 0.2, 0.3]],
+  )
+  assert.equal(receivedModel, 'embedding-from-env')
 })
 
 test('rejeita GEMINI_API_KEY ausente', () => {

@@ -2,6 +2,7 @@ import 'dotenv/config'
 import { z } from 'zod'
 import {
   DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_EMBEDDING_MODEL,
   DEFAULT_GEMINI_TIMEOUT_MS,
 } from '../ai/ai-types.js'
 
@@ -14,6 +15,7 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32),
   GEMINI_API_KEY: z.string().min(1),
   GEMINI_MODEL: z.string().min(1).default(DEFAULT_GEMINI_MODEL),
+  GEMINI_EMBEDDING_MODEL: z.string().min(1).default(DEFAULT_GEMINI_EMBEDDING_MODEL),
   GEMINI_TIMEOUT_MS: z.coerce
     .number()
     .int()
@@ -23,6 +25,8 @@ const envSchema = z.object({
   MAX_APPLICATIONS_PER_DAY: z.coerce.number().int().positive().default(10),
   MIN_COMPATIBILITY_SCORE: z.coerce.number().int().min(0).max(100).default(60),
   APPLICATION_MODE: z.literal('review').default('review'),
+  RAG_MAX_CHUNKS: z.coerce.number().int().min(1).max(20).default(8),
+  RAG_MAX_CONTEXT_CHARACTERS: z.coerce.number().int().min(1000).max(50_000).default(20_000),
   PORT: z.coerce.number().int().positive().default(3333),
 })
 

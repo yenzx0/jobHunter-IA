@@ -6,7 +6,16 @@ export type ApplicationInput = {
   status: 'Salva' | 'Candidatado' | 'Entrevista'
   jobUrl?: string
   notes?: string
+  interviewAt?: Date | null
+  preparation?: PreparationTaskId[]
 }
+
+export type PreparationTaskId =
+  | 'RESEARCH_COMPANY'
+  | 'REVIEW_JOB'
+  | 'PREPARE_INTRO'
+  | 'PREPARE_QUESTIONS'
+  | 'CHECK_EQUIPMENT'
 
 export type ApplicationRecord = {
   id: string
@@ -17,6 +26,8 @@ export type ApplicationRecord = {
   status: string
   jobUrl: string | null
   notes: string | null
+  interviewAt: Date | null
+  preparation: PreparationTaskId[]
   userId: string
   createdAt: Date
   updatedAt: Date

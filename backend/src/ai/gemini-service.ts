@@ -1,10 +1,12 @@
 import {
   GoogleGenAI,
+  type EmbedContentParameters,
   type GenerateContentParameters,
 } from '@google/genai'
 import { z } from 'zod'
 import {
   DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_EMBEDDING_MODEL,
   DEFAULT_GEMINI_TIMEOUT_MS,
   type GeminiVacancyAssessment,
   type GeminiServiceConfigInput,
@@ -19,6 +21,11 @@ import {
   vacancyAnalysisJsonSchema,
   vacancyAnalysisResultSchema,
 } from './schemas/vacancy-analysis-schema.js'
+import {
+  ragAnswerJsonSchema,
+  ragAnswerSchema,
+} from '../modules/rag/rag.schemas.js'
+import { ragSystemInstruction } from '../modules/rag/rag-prompts.js'
 
 type GeminiResponse = {
   text?: string
@@ -30,13 +37,27 @@ export type GeminiGenerateContent = (
   parameters: GenerateContentParameters,
 ) => Promise<GeminiResponse>
 
+type GeminiEmbeddingResponse = {
+  embeddings?: Array<{ values?: number[] }>
+}
+
+export type GeminiEmbedContent = (
+  parameters: EmbedContentParameters,
+) => Promise<GeminiEmbeddingResponse>
+
 type GeminiServiceDependencies = {
   generateContent?: GeminiGenerateContent
+  embedContent?: GeminiEmbedContent
 }
 
 const configSchema = z.object({
   apiKey: z.string().trim().min(1),
   model: z.string().trim().min(1).default(DEFAULT_GEMINI_MODEL),
+  embeddingModel: z
+    .string()
+    .trim()
+    .min(1)
+    .default(DEFAULT_GEMINI_EMBEDDING_MODEL),
   timeoutMs: z.coerce
     .number()
     .int()
@@ -64,8 +85,10 @@ const blockedFinishReasons = new Set([
 
 export class GeminiService {
   private readonly model: string
+  private readonly embeddingModel: string
   private readonly timeoutMs: number
   private readonly generateContent: GeminiGenerateContent
+  private readonly embedContent: GeminiEmbedContent
 
   constructor(
     configInput: GeminiServiceConfigInput,
@@ -73,19 +96,78 @@ export class GeminiService {
   ) {
     const config = parseGeminiConfig(configInput)
     this.model = config.model
+    this.embeddingModel = config.embeddingModel
     this.timeoutMs = config.timeoutMs
 
-    if (dependencies.generateContent) {
-      this.generateContent = dependencies.generateContent
-      return
-    }
-
-    const client = new GoogleGenAI({ apiKey: config.apiKey })
-    this.generateContent = (parameters) => client.models.generateContent(parameters)
+    const client = (
+      dependencies.generateContent && dependencies.embedContent
+    ) ? null : new GoogleGenAI({ apiKey: config.apiKey })
+    this.generateContent = dependencies.generateContent
+      ?? ((parameters) => client!.models.generateContent(parameters))
+    this.embedContent = dependencies.embedContent
+      ?? ((parameters) => client!.models.embedContent(parameters))
   }
 
   getModelName() {
     return this.model
+  }
+
+  getEmbeddingModelName() {
+    return this.embeddingModel
+  }
+
+  async embedTexts(
+    texts: string[],
+    taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY',
+  ): Promise<number[][]> {
+    if (!texts.length) return []
+
+    const response = await this.runWithTimeout((abortSignal) => this.embedContent({
+      model: this.embeddingModel,
+      contents: texts,
+      config: {
+        taskType,
+        httpOptions: { timeout: this.timeoutMs },
+        abortSignal,
+      },
+    }))
+    const embeddings = response.embeddings?.map(({ values }) => values ?? [])
+    if (
+      !embeddings
+      || embeddings.length !== texts.length
+      || embeddings.some((values) => values.length === 0)
+    ) {
+      throw new GeminiError('GEMINI_INVALID_RESPONSE')
+    }
+    return embeddings
+  }
+
+  async answerRag(prompt: string): Promise<string> {
+    const response = await this.runWithTimeout(() => this.generateContent({
+      model: this.model,
+      contents: [{ text: prompt }],
+      config: {
+        systemInstruction: ragSystemInstruction,
+        maxOutputTokens: 3000,
+        responseMimeType: 'application/json',
+        responseJsonSchema: ragAnswerJsonSchema,
+        httpOptions: { timeout: this.timeoutMs },
+      },
+    }))
+
+    this.ensureResponseWasNotBlocked(response)
+    const rawResponse = response.text?.trim()
+    if (!rawResponse) throw new GeminiError('GEMINI_EMPTY_RESPONSE')
+
+    let parsedResponse: unknown
+    try {
+      parsedResponse = JSON.parse(rawResponse)
+    } catch {
+      throw new GeminiError('GEMINI_INVALID_RESPONSE')
+    }
+    const validation = ragAnswerSchema.safeParse(parsedResponse)
+    if (!validation.success) throw new GeminiError('GEMINI_INVALID_RESPONSE')
+    return validation.data.answer
   }
 
   async analyze(input: VacancyAnalysisInput): Promise<GeminiVacancyAssessment> {
@@ -103,18 +185,8 @@ export class GeminiService {
       })
     }
 
-    const abortController = new AbortController()
-    let timeoutHandle: NodeJS.Timeout | undefined
-
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timeoutHandle = setTimeout(() => {
-        abortController.abort()
-        reject(new GeminiError('GEMINI_TIMEOUT'))
-      }, this.timeoutMs)
-    })
-
     try {
-      const response = await Promise.race([
+      const response = await this.runWithTimeout((abortSignal) =>
         this.generateContent({
           model: this.model,
           contents: parts,
@@ -124,11 +196,10 @@ export class GeminiService {
             responseMimeType: 'application/json',
             responseJsonSchema: vacancyAnalysisJsonSchema,
             httpOptions: { timeout: this.timeoutMs },
-            abortSignal: abortController.signal,
+            abortSignal,
           },
         }),
-        timeout,
-      ])
+      )
 
       this.ensureResponseWasNotBlocked(response)
 
@@ -150,6 +221,28 @@ export class GeminiService {
       }
 
       return validation.data
+    } catch (error) {
+      throw mapGeminiApiError(error)
+    }
+  }
+
+  private async runWithTimeout<T>(
+    operation: (abortSignal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const abortController = new AbortController()
+    let timeoutHandle: NodeJS.Timeout | undefined
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutHandle = setTimeout(() => {
+        abortController.abort()
+        reject(new GeminiError('GEMINI_TIMEOUT'))
+      }, this.timeoutMs)
+    })
+
+    try {
+      return await Promise.race([
+        operation(abortController.signal),
+        timeout,
+      ])
     } catch (error) {
       throw mapGeminiApiError(error)
     } finally {

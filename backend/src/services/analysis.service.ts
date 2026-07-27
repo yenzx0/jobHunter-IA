@@ -6,6 +6,10 @@ import {
 import { GeminiError, mapGeminiApiError } from '../ai/ai-errors.js'
 import type { GeminiService } from '../ai/gemini-service.js'
 import { VACANCY_ANALYSIS_PROMPT_VERSION } from '../ai/prompts/vacancy-analysis-prompt.js'
+import type {
+  RagRetriever,
+  RetrievedKnowledgeChunk,
+} from '../modules/rag/rag-retriever.js'
 import type { AuditService } from './audit.service.js'
 
 export type CreateAnalysisInput = {
@@ -41,6 +45,7 @@ export class AnalysisService {
     private readonly geminiService: GeminiService,
     private readonly auditService: AuditService,
     private readonly minimumCompatibilityScore: number,
+    private readonly ragRetriever?: RagRetriever,
   ) {}
 
   async list(userId: string) {
@@ -236,6 +241,24 @@ export class AnalysisService {
         throw new Error('Usuário não encontrado.')
       }
 
+      const knowledgeChunks = await this.retrieveProfessionalContext(userId, input)
+      if (knowledgeChunks.length) {
+        await this.auditService.record({
+          userId,
+          actionType: 'RAG_CONTEXT_RETRIEVED',
+          entityType: 'VACANCY_ANALYSIS',
+          entityId: analysisId,
+          platform: input.platform,
+          status: 'SUCCESS',
+          summary: `${knowledgeChunks.length} trechos profissionais recuperados para a análise.`,
+          metadata: {
+            vacancyId,
+            selectedChunkIds: knowledgeChunks.map(({ id }) => id),
+            promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
+          },
+        })
+      }
+
       const assessment = await this.geminiService.analyze({
         role: input.role,
         company: input.company,
@@ -257,6 +280,12 @@ export class AnalysisService {
               data: user.resume.data,
             }
           : null,
+        professionalContext: knowledgeChunks.map((chunk) => ({
+          chunkId: chunk.id,
+          category: chunk.category,
+          confidence: chunk.confidence,
+          content: chunk.content,
+        })),
       })
 
       const result = finalizeVacancyAnalysis(
@@ -271,6 +300,9 @@ export class AnalysisService {
             status: 'COMPLETED',
             result: result as Prisma.InputJsonValue,
             error: null,
+            selectedChunkIds: knowledgeChunks.map(({ id }) => id) as Prisma.InputJsonValue,
+            model: this.geminiService.getModelName(),
+            promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
           },
         }),
         this.prisma.jobVacancy.update({
@@ -376,5 +408,23 @@ export class AnalysisService {
       })
       throw new AnalysisProcessingError(geminiError, failedAnalysis)
     }
+  }
+
+  private async retrieveProfessionalContext(
+    userId: string,
+    input: CreateAnalysisInput,
+  ): Promise<RetrievedKnowledgeChunk[]> {
+    if (!this.ragRetriever) return []
+    return this.ragRetriever.search({
+      userId,
+      purpose: 'JOB_ANALYSIS',
+      query: [
+        input.role,
+        input.company,
+        input.location,
+        input.workModel,
+        input.description,
+      ].filter(Boolean).join('\n'),
+    })
   }
 }
