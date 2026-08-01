@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import {
   ApiError,
   listVacancies,
+  performVacancyAction,
   removeVacancy,
   type JobVacancy,
   type VacancyAnalysisResult,
@@ -83,6 +84,31 @@ async function deleteVacancy(vacancy: JobVacancy) {
   }
 }
 
+async function vacancyAction(
+  vacancy: JobVacancy,
+  action: 'SAVE' | 'UNSAVE' | 'SUBMITTED_MANUALLY' | 'DISMISS' | 'RETRY',
+) {
+  try {
+    const result = await performVacancyAction(vacancy.id, action)
+    if (action === 'DISMISS' || action === 'SUBMITTED_MANUALLY') {
+      vacancies.value = vacancies.value.filter(({ id }) => id !== vacancy.id)
+      return
+    }
+    const index = vacancies.value.findIndex(({ id }) => id === vacancy.id)
+    if (index >= 0) vacancies.value.splice(index, 1, result.vacancy)
+  } catch (error) {
+    errorMessage.value = error instanceof ApiError ? error.message : tr('Não foi possível atualizar a vaga.', 'Could not update the job.')
+  }
+}
+
+function openManual(vacancy: JobVacancy) {
+  if (!vacancy.jobUrl) return
+  window.open(vacancy.jobUrl, '_blank', 'noopener,noreferrer')
+  void performVacancyAction(vacancy.id, 'MANUAL_IN_PROGRESS').then(load).catch((error) => {
+    errorMessage.value = error instanceof ApiError ? error.message : tr('Não foi possível atualizar a vaga.', 'Could not update the job.')
+  })
+}
+
 onMounted(load)
 </script>
 
@@ -154,9 +180,15 @@ onMounted(load)
             </p>
           </div>
           <div class="vacancy-actions">
-            <a v-if="vacancy.jobUrl" :href="vacancy.jobUrl" target="_blank" rel="noopener">
-              {{ tr('Abrir vaga ↗', 'Open job ↗') }}
-            </a>
+            <button v-if="vacancy.jobUrl" type="button" @click="openManual(vacancy)">
+              {{ tr('Candidatar manualmente ↗', 'Apply manually ↗') }}
+            </button>
+            <button type="button" @click="vacancyAction(vacancy, vacancy.savedAt ? 'UNSAVE' : 'SAVE')">
+              {{ vacancy.savedAt ? tr('Remover dos salvos', 'Remove saved') : tr('Salvar vaga', 'Save job') }}
+            </button>
+            <button type="button" @click="vacancyAction(vacancy, 'SUBMITTED_MANUALLY')">
+              {{ tr('Já me candidatei', 'I already applied') }}
+            </button>
             <button
               v-if="vacancy.latestAnalysis?.result"
               type="button"
@@ -165,6 +197,9 @@ onMounted(load)
               {{ expandedId === vacancy.id ? tr('Fechar', 'Close') : tr('Detalhes', 'Details') }}
             </button>
             <button class="text-danger-button" type="button" @click="deleteVacancy(vacancy)">×</button>
+            <button class="text-danger-button" type="button" @click="vacancyAction(vacancy, 'DISMISS')">
+              {{ tr('Sem interesse', 'Dismiss') }}
+            </button>
           </div>
 
           <div

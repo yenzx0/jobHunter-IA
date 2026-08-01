@@ -4,10 +4,12 @@ import { useRouter } from 'vue-router'
 import {
   ApiError,
   approveAssistedApplication,
+  discoverJobs,
   listAssistedApplications,
+  performVacancyAction,
   prepareAssistedApplication,
-  searchLocalTestJobs,
   simulateAssistedApplicationSubmission,
+  submitAssistedApplication,
   type AssistedApplication,
   type JobVacancy,
 } from '@/services/api'
@@ -15,6 +17,7 @@ import {
 const props = defineProps<{ locale: 'pt-BR' | 'en' }>()
 const router = useRouter()
 const query = ref('')
+const location = ref('')
 const vacancies = ref<JobVacancy[]>([])
 const reviews = ref<AssistedApplication[]>([])
 const isSearching = ref(false)
@@ -54,18 +57,23 @@ async function loadReviews() {
 
 async function searchJobs() {
   if (isSearching.value) return
+  if (query.value.trim().length < 2) {
+    errorMessage.value = tr('Informe um cargo ou palavra-chave.', 'Enter a role or keyword.')
+    return
+  }
   isSearching.value = true
   errorMessage.value = ''
   message.value = ''
   try {
-    const result = await searchLocalTestJobs({
-      query: query.value || undefined,
-      limit: 20,
+    const result = await discoverJobs({
+      query: query.value,
+      locations: location.value ? [location.value] : undefined,
+      limit: 10,
     })
     vacancies.value = result.vacancies
     message.value = tr(
-      `${result.vacancies.length} vaga(s) de demonstração encontrada(s).`,
-      `${result.vacancies.length} demo job(s) found.`,
+      `${result.vacancies.length} vaga(s) encontrada(s), salva(s) e analisada(s).`,
+      `${result.vacancies.length} job(s) found, saved, and analyzed.`,
     )
   } catch (error) {
     errorMessage.value = readableError(error)
@@ -116,8 +124,8 @@ async function approve(application: AssistedApplication) {
   try {
     updateReview(await approveAssistedApplication(application.id))
     message.value = tr(
-      'Revisão aprovada. Agora a simulação pode continuar.',
-      'Review approved. The simulation can now continue.',
+      'Revisão aprovada. O envio só continuará quando você clicar em tentar candidatura.',
+      'Review approved. Submission will continue only when you click try application.',
     )
   } catch (error) {
     errorMessage.value = readableError(error)
@@ -126,21 +134,60 @@ async function approve(application: AssistedApplication) {
   }
 }
 
-async function simulateSubmission(application: AssistedApplication) {
+async function submitApplication(application: AssistedApplication) {
   if (activeApplicationId.value) return
   activeApplicationId.value = application.id
   errorMessage.value = ''
   try {
-    updateReview(await simulateAssistedApplicationSubmission(application.id))
+    const updated = application.preparation.draft.platform === 'LOCAL_TEST'
+      ? await simulateAssistedApplicationSubmission(application.id)
+      : await submitAssistedApplication(application.id)
+    updateReview(updated)
     message.value = tr(
-      'Simulação concluída. Nenhum currículo foi enviado para um site real.',
-      'Simulation complete. No resume was sent to a real website.',
+      application.preparation.draft.platform === 'LOCAL_TEST'
+        ? 'Simulação local concluída.'
+        : 'A candidatura foi confirmada pela plataforma.',
+      application.preparation.draft.platform === 'LOCAL_TEST'
+        ? 'Local simulation completed.'
+        : 'The application was confirmed by the platform.',
     )
   } catch (error) {
     errorMessage.value = readableError(error)
   } finally {
     activeApplicationId.value = null
   }
+}
+
+async function vacancyAction(
+  vacancy: JobVacancy,
+  action: 'SAVE' | 'UNSAVE' | 'SUBMITTED_MANUALLY' | 'DISMISS' | 'RETRY',
+) {
+  errorMessage.value = ''
+  try {
+    const result = await performVacancyAction(vacancy.id, action)
+    if (action === 'DISMISS' || action === 'SUBMITTED_MANUALLY') {
+      vacancies.value = vacancies.value.filter(({ id }) => id !== vacancy.id)
+    } else {
+      const index = vacancies.value.findIndex(({ id }) => id === vacancy.id)
+      if (index >= 0) vacancies.value.splice(index, 1, result.vacancy)
+    }
+    message.value = action === 'SUBMITTED_MANUALLY'
+      ? tr('Candidatura manual registrada.', 'Manual application recorded.')
+      : tr('Vaga atualizada.', 'Job updated.')
+  } catch (error) {
+    errorMessage.value = readableError(error)
+  }
+}
+
+function openManualApplication(vacancy: JobVacancy) {
+  if (!vacancy.jobUrl) return
+  window.open(vacancy.jobUrl, '_blank', 'noopener,noreferrer')
+  void performVacancyAction(vacancy.id, 'MANUAL_IN_PROGRESS').then((result) => {
+    const index = vacancies.value.findIndex(({ id }) => id === vacancy.id)
+    if (index >= 0) vacancies.value.splice(index, 1, result.vacancy)
+  }).catch((error) => {
+    errorMessage.value = readableError(error)
+  })
 }
 
 onMounted(loadReviews)
@@ -150,27 +197,27 @@ onMounted(loadReviews)
   <section class="assisted-page">
     <div class="page-intro assisted-intro">
       <div>
-        <p class="eyebrow">{{ tr('AUTOMAÇÃO SEGURA', 'SAFE AUTOMATION') }}</p>
+        <p class="eyebrow">{{ tr('TAVILY + GEMINI + PLAYWRIGHT', 'TAVILY + GEMINI + PLAYWRIGHT') }}</p>
         <h1>{{ tr('Candidatura assistida', 'Assisted application') }}</h1>
         <p>
           {{
             tr(
-              'Teste a busca, a preparação e a revisão sem acessar uma plataforma real.',
-              'Test search, preparation, and review without accessing a real platform.',
+              'Pesquise vagas públicas, compare com seu perfil e revise cada candidatura antes do envio.',
+              'Search public jobs, compare them with your profile, and review every application before submission.',
             )
           }}
         </p>
       </div>
-      <span class="assisted-demo-badge">{{ tr('Demonstração local', 'Local demo') }}</span>
+      <span class="assisted-demo-badge">{{ tr('Revisão obrigatória', 'Review required') }}</span>
     </div>
 
     <div class="assisted-warning" role="note">
-      <strong>{{ tr('Nenhum envio real nesta etapa.', 'No real submission at this stage.') }}</strong>
+      <strong>{{ tr('Você mantém o controle.', 'You stay in control.') }}</strong>
       <span>
         {{
           tr(
-            'O Playwright abre apenas uma página local criada para testes. A aprovação humana permanece obrigatória.',
-            'Playwright opens only a local test page. Human approval remains mandatory.',
+            'A busca usa Tavily. Gemini + RAG analisam. O Playwright só tenta preencher após sua aprovação e nunca contorna CAPTCHA ou 2FA.',
+            'Search uses Tavily. Gemini + RAG analyze. Playwright only attempts filling after your approval and never bypasses CAPTCHA or 2FA.',
           )
         }}
       </span>
@@ -183,7 +230,7 @@ onMounted(loadReviews)
       <div class="section-heading">
         <div>
           <p class="eyebrow">{{ tr('PASSO 1', 'STEP 1') }}</p>
-          <h2>{{ tr('Buscar vagas de demonstração', 'Search demo jobs') }}</h2>
+          <h2>{{ tr('Pesquisar e analisar vagas', 'Search and analyze jobs') }}</h2>
         </div>
       </div>
       <form class="assisted-search" @submit.prevent="searchJobs">
@@ -194,8 +241,12 @@ onMounted(loadReviews)
             :placeholder="tr('Ex.: Front-end, suporte...', 'E.g. Front-end, support...')"
           />
         </label>
+        <label class="form-field">
+          <span>{{ tr('Localização opcional', 'Optional location') }}</span>
+          <input v-model.trim="location" :placeholder="tr('Ex.: São Paulo ou remoto', 'E.g. São Paulo or remote')" />
+        </label>
         <button class="primary-button" type="submit" :disabled="isSearching">
-          {{ isSearching ? tr('Buscando...', 'Searching...') : tr('Buscar localmente', 'Search locally') }}
+          {{ isSearching ? tr('Buscando e analisando...', 'Searching and analyzing...') : tr('Buscar com Tavily', 'Search with Tavily') }}
         </button>
       </form>
 
@@ -211,7 +262,7 @@ onMounted(loadReviews)
             <span>{{ vacancy.compatibilityScore === null ? tr('não analisada', 'not analyzed') : '%' }}</span>
           </div>
           <div class="assisted-actions">
-            <button class="secondary-button" type="button" @click="analyzeVacancy(vacancy)">
+            <button v-if="vacancy.compatibilityScore === null" class="secondary-button" type="button" @click="analyzeVacancy(vacancy)">
               {{ tr('Analisar com Gemini', 'Analyze with Gemini') }}
             </button>
             <button
@@ -225,6 +276,18 @@ onMounted(loadReviews)
                   ? tr('Preparando...', 'Preparing...')
                   : tr('Preparar candidatura', 'Prepare application')
               }}
+            </button>
+            <button class="secondary-button" type="button" @click="vacancyAction(vacancy, vacancy.savedAt ? 'UNSAVE' : 'SAVE')">
+              {{ vacancy.savedAt ? tr('Remover dos salvos', 'Remove saved') : tr('Salvar vaga', 'Save job') }}
+            </button>
+            <button class="secondary-button" type="button" @click="openManualApplication(vacancy)">
+              {{ tr('Candidatar manualmente ↗', 'Apply manually ↗') }}
+            </button>
+            <button class="secondary-button" type="button" @click="vacancyAction(vacancy, 'SUBMITTED_MANUALLY')">
+              {{ tr('Já me candidatei', 'I already applied') }}
+            </button>
+            <button class="text-danger-button" type="button" @click="vacancyAction(vacancy, 'DISMISS')">
+              {{ tr('Não tenho interesse', 'Not interested') }}
             </button>
           </div>
         </article>
@@ -302,9 +365,9 @@ onMounted(loadReviews)
                 class="primary-button"
                 type="button"
                 :disabled="Boolean(activeApplicationId)"
-                @click="simulateSubmission(application)"
+                @click="submitApplication(application)"
               >
-                {{ tr('Simular preenchimento', 'Simulate form filling') }}
+                {{ application.preparation.draft.platform === 'LOCAL_TEST' ? tr('Simular preenchimento', 'Simulate form filling') : tr('Tentar candidatura', 'Try application') }}
               </button>
             </div>
           </footer>
@@ -316,4 +379,3 @@ onMounted(loadReviews)
     </article>
   </section>
 </template>
-

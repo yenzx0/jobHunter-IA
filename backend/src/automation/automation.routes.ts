@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { createAuthMiddleware } from '../middleware/auth.middleware.js'
 import { AutomationError, type AutomationService } from './automation.service.js'
+import { AutomationOperationError } from './automation-errors.js'
 
 const searchSchema = z.object({
   query: z.string().trim().max(120).optional(),
@@ -14,6 +15,14 @@ const searchSchema = z.object({
 function sendError(response: import('express').Response, error: unknown) {
   if (error instanceof AutomationError) {
     response.status(error.status).json({ error: error.message, code: error.code })
+    return
+  }
+  if (error instanceof AutomationOperationError) {
+    response.status(error.status).json({
+      error: error.message,
+      code: error.code,
+      data: error.actionRequired ? { actionRequired: error.actionRequired } : undefined,
+    })
     return
   }
   console.error('Falha controlada na automação local.', {
@@ -93,6 +102,17 @@ export function createAutomationRouter(
     }
   })
 
+  router.post('/applications/:id/submit', async (request, response) => {
+    try {
+      const application = await service.submitApprovedApplication(
+        request.userId ?? '',
+        request.params.id,
+      )
+      response.json({ data: application })
+    } catch (error) {
+      sendError(response, error)
+    }
+  })
+
   return router
 }
-

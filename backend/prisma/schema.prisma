@@ -30,6 +30,8 @@ model User {
   knowledgeChunks    KnowledgeChunk[]
   applicationAnswers ApplicationAnswer[]
   automationSettings AutomationSettings?
+  platformSessions   PlatformSession[]
+  automationAttempts AutomationAttempt[]
   auditLogs          AuditLog[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
@@ -46,10 +48,17 @@ model Application {
   notes       String?     @db.Text
   interviewAt DateTime?
   preparation Json?
+  platform              String?   @db.VarChar(80)
+  submissionMethod      String?   @db.VarChar(40)
+  submittedAt           DateTime?
+  externalApplicationId String?   @db.VarChar(191)
+  scoreSnapshot         Int?
+  selectedResumeName    String?   @db.VarChar(255)
   vacancyId   String?
   vacancy     JobVacancy? @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
   userId      String
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  automationAttempts AutomationAttempt[]
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
@@ -103,21 +112,75 @@ model JobVacancy {
   location           String?           @db.VarChar(160)
   workModel          String?           @db.VarChar(30)
   jobUrl             String?           @db.VarChar(2048)
+  externalId         String?           @db.VarChar(191)
+  dedupeKey          String?           @db.VarChar(64)
   description        String            @db.Text
   publishedAt        DateTime?
   status             String            @default("FOUND") @db.VarChar(40)
   compatibilityScore Int?
   recommended        Boolean?
+  savedAt            DateTime?
+  dismissedAt        DateTime?
   userId             String
   user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   applications       Application[]
   analyses           VacancyAnalysis[]
+  automationAttempts AutomationAttempt[]
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
   @@index([userId, createdAt])
   @@index([userId, status])
   @@index([userId, compatibilityScore])
+  @@unique([userId, dedupeKey])
+  @@index([userId, dismissedAt])
+}
+
+model PlatformSession {
+  id                String    @id @default(uuid())
+  userId            String
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform          String    @db.VarChar(40)
+  encryptedState    Bytes     @db.LongBlob
+  iv                Bytes     @db.VarBinary(12)
+  authTag           Bytes     @db.VarBinary(16)
+  encryptionVersion Int       @default(1)
+  status            String    @default("CONNECTED") @db.VarChar(30)
+  connectedAt       DateTime  @default(now())
+  lastValidatedAt   DateTime?
+  expiresAt         DateTime?
+  lastError         String?   @db.VarChar(500)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([userId, platform])
+  @@index([userId, status])
+}
+
+model AutomationAttempt {
+  id                 String       @id @default(uuid())
+  userId             String
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vacancyId          String?
+  vacancy            JobVacancy?  @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  applicationId      String?
+  application        Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  platform           String       @db.VarChar(80)
+  stage              String       @db.VarChar(40)
+  status             String       @db.VarChar(30)
+  errorCode          String?      @db.VarChar(60)
+  errorMessage       String?      @db.VarChar(500)
+  jobUrl             String?      @db.VarChar(2048)
+  actionRequired     String?      @db.VarChar(500)
+  safeScreenshotPath String?      @db.VarChar(500)
+  confirmation       Json?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([userId, status])
+  @@index([vacancyId, createdAt])
+  @@index([applicationId, createdAt])
 }
 
 model AuditLog {

@@ -25,16 +25,18 @@ describe('AiHubPage', () => {
     route.query = {}
   })
 
-  it('reúne as seis ferramentas e deixa o Hunter explicar a Central IA', async () => {
+  it('reúne as sete ferramentas e deixa o Hunter explicar a Central IA', async () => {
     const wrapper = mount(AiHubPage, {
       props: { locale: 'pt-BR' },
     })
 
-    expect(wrapper.findAll('.ai-feature-card')).toHaveLength(6)
+    expect(wrapper.findAll('.ai-feature-card')).toHaveLength(7)
     expect(wrapper.text()).toContain('Central IA')
     expect(wrapper.text()).toContain('eu vou te explicando')
 
-    const analysisCard = wrapper.findAll('.ai-feature-card')[0]
+    const analysisCard = wrapper.findAll('.ai-feature-card').find(
+      (card) => card.text().includes('Analisar uma vaga'),
+    )
     await analysisCard?.trigger('mouseenter')
     expect(wrapper.find('.ai-hunter-message').text()).toContain(
       'pontos fortes, lacunas e sugestões',

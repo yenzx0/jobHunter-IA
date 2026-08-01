@@ -19,4 +19,6 @@ npm.cmd run dev
 npm.cmd run build
 ```
 
-As automações com Playwright ainda não foram implementadas nem ativadas.
+A Central IA possui busca assistida e controles de sessão em desenvolvimento.
+Consulte o README principal antes de testar: revisão humana é obrigatória e
+CAPTCHA ou autenticação em duas etapas nunca são contornados.

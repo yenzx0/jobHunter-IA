@@ -7,6 +7,99 @@
   transition: color .45s ease, background-color .45s ease;
 }
 
+/* Platform connections and assisted actions */
+.platform-connections-card {
+  grid-column: 1 / -1;
+}
+
+.platform-privacy-copy {
+  margin: 0 0 1.25rem;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.platform-connection-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.platform-connection-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: var(--surface-soft);
+}
+
+.platform-connection-row > div:first-child {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.platform-connection-row span,
+.platform-connection-row small {
+  color: var(--text-muted);
+}
+
+.platform-status {
+  max-width: 180px;
+  padding: 0.45rem 0.7rem;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.platform-status.status-connected,
+.platform-status.status-authenticated {
+  color: var(--success-color, #63d6a2);
+}
+
+.platform-status.status-expired,
+.platform-status.status-failed,
+.platform-status.status-timeout {
+  color: var(--danger-color, #ff7d9d);
+}
+
+.platform-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.assisted-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .platform-connection-row {
+    grid-template-columns: 1fr;
+  }
+
+  .platform-status {
+    justify-self: start;
+  }
+
+  .platform-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .platform-actions,
+  .platform-actions > button,
+  .assisted-actions,
+  .assisted-actions > button {
+    width: 100%;
+  }
+}
+
 /* Phase 1: personal knowledge, approved answers and safe preferences */
 .phase-page {
   display: grid;

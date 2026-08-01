@@ -27,6 +27,11 @@ const envSchema = z.object({
   APPLICATION_MODE: z.literal('review').default('review'),
   RAG_MAX_CHUNKS: z.coerce.number().int().min(1).max(20).default(8),
   RAG_MAX_CONTEXT_CHARACTERS: z.coerce.number().int().min(1000).max(50_000).default(20_000),
+  TAVILY_API_KEY: z.string().default(''),
+  TAVILY_TIMEOUT_MS: z.coerce.number().int().positive().max(120_000).default(30_000),
+  PLATFORM_SESSION_ENCRYPTION_KEY: z.string().default(''),
+  PLATFORM_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().max(900_000).default(300_000),
+  INTERACTIVE_PLATFORM_LOGIN_ENABLED: z.string().default('true').transform((value) => value === 'true'),
   PORT: z.coerce.number().int().positive().default(3333),
 })
 

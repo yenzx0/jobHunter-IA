@@ -138,6 +138,62 @@ export class AnalysisService {
     return this.process(analysis.id, vacancy.id, userId, input)
   }
 
+  async analyzeExistingVacancy(
+    userId: string,
+    vacancyId: string,
+    language: 'pt-BR' | 'en',
+  ) {
+    const vacancy = await this.prisma.jobVacancy.findFirst({
+      where: { id: vacancyId, userId },
+    })
+    if (!vacancy) return null
+
+    const analysis = await this.prisma.$transaction(async (transaction) => {
+      await transaction.jobVacancy.update({
+        where: { id: vacancy.id },
+        data: { status: 'ANALYSIS_IN_PROGRESS' },
+      })
+      return transaction.vacancyAnalysis.create({
+        data: {
+          role: vacancy.title,
+          company: vacancy.company,
+          jobUrl: vacancy.jobUrl,
+          description: vacancy.description,
+          status: 'PROCESSING',
+          vacancyId: vacancy.id,
+          userId,
+        },
+      })
+    })
+    const input: CreateAnalysisInput = {
+      role: vacancy.title,
+      company: vacancy.company,
+      platform: vacancy.platform,
+      location: vacancy.location,
+      workModel: vacancy.workModel,
+      jobUrl: vacancy.jobUrl,
+      publishedAt: vacancy.publishedAt,
+      description: vacancy.description,
+      language,
+    }
+    await this.auditService.record({
+      userId,
+      actionType: 'ANALYSIS_STARTED',
+      entityType: 'VACANCY_ANALYSIS',
+      entityId: analysis.id,
+      platform: vacancy.platform,
+      status: 'IN_PROGRESS',
+      summary: `Análise iniciada para a vaga ${vacancy.title}.`,
+      metadata: {
+        vacancyId: vacancy.id,
+        source: 'TAVILY_DISCOVERY',
+        model: this.geminiService.getModelName(),
+        promptVersion: VACANCY_ANALYSIS_PROMPT_VERSION,
+      },
+    })
+    return this.process(analysis.id, vacancy.id, userId, input)
+  }
+
   async retry(userId: string, id: string, language: 'pt-BR' | 'en') {
     const analysis = await this.prisma.vacancyAnalysis.findFirst({
       where: { id, userId },

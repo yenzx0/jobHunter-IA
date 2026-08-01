@@ -1254,3 +1254,99 @@ Explique:
 > “A base completa já funciona: frontend, backend, autenticação, banco, perfil,
 > currículo e análise transparente com Gemini. As próximas etapas são métricas
 > reais e, futuramente, automações autorizadas com Playwright.”
+
+---
+
+## Busca e candidatura assistida (branch de desenvolvimento)
+
+O fluxo em desenvolvimento separa claramente cada responsabilidade:
+
+```text
+Tavily encontra conteúdo público de vagas
+        ↓
+Backend normaliza, deduplica e salva
+        ↓
+Gemini + RAG analisam perfil, currículo e vaga
+        ↓
+Usuário revisa e aprova o rascunho
+        ↓
+Playwright tenta preencher usando uma sessão conectada
+        ↓
+Somente uma confirmação verificável marca a candidatura como enviada
+```
+
+- Tavily não calcula score e não prepara respostas.
+- Gemini não navega em sites e nunca deve inventar informações do candidato.
+- Playwright não pesquisa nem analisa vagas; ele somente abre, preenche, anexa e verifica.
+- CAPTCHA, autenticação em duas etapas, perguntas desconhecidas e declarações legais exigem ação humana.
+- Um clique no botão de envio, sozinho, nunca representa confirmação.
+
+### Configuração adicional do backend
+
+Adicione ao arquivo `backend/.env` local, sem publicar os valores:
+
+```env
+TAVILY_API_KEY="sua-chave-tavily"
+TAVILY_TIMEOUT_MS="30000"
+PLATFORM_SESSION_ENCRYPTION_KEY="uma-chave-segura-de-32-caracteres"
+PLATFORM_CONNECTION_TIMEOUT_MS="300000"
+INTERACTIVE_PLATFORM_LOGIN_ENABLED="true"
+```
+
+`PLATFORM_SESSION_ENCRYPTION_KEY` aceita exatamente 32 caracteres, 64 caracteres
+hexadecimais ou Base64 que represente 32 bytes. Ela protege o `storageState` com
+AES-256-GCM. Cookies, tokens e a sessão descriptografada nunca são enviados ao
+frontend.
+
+### Preparar o banco e o navegador no Windows
+
+Na pasta `backend`:
+
+```powershell
+npm.cmd install
+npm.cmd run prisma:generate
+npm.cmd run prisma:migrate -- --name add_platform_sessions_and_automation_tracking
+npx.cmd playwright install chromium
+npm.cmd run dev
+```
+
+Em outro terminal, na pasta `frontend`:
+
+```powershell
+npm.cmd install
+npm.cmd run dev
+```
+
+O login interativo exige o backend rodando localmente, pois uma janela visível
+do Chromium precisa ser aberta no computador do usuário. Em um backend remoto,
+desative a opção e trate `INTERACTIVE_LOGIN_REQUIRES_LOCAL_BACKEND`.
+
+### Como testar sem enviar candidatura
+
+1. abra **Meu perfil**;
+2. localize **Conexões para candidatura**;
+3. clique em **Conectar** e faça login diretamente na plataforma;
+4. use **Validar sessão** — essa ação não pesquisa vagas nem clica em candidatura;
+5. abra **Central IA → Candidatura assistida**;
+6. pesquise com Tavily e revise o score produzido por Gemini + RAG;
+7. use **Candidatar manualmente** para validar o fluxo sem automação;
+8. somente use **Tentar candidatura** depois de revisar e aprovar o rascunho.
+
+### Estados e falhas controladas
+
+Os estágios são registrados como `STARTING`, `OPENING_BROWSER`, `OPENING_JOB`,
+`READING_FORM`, `FILLING_FIELDS`, `UPLOADING_RESUME`, `SUBMITTING`,
+`VERIFYING_SUBMISSION`, `SUBMITTED`, `MANUAL_REQUIRED` ou `FAILED`.
+
+Falhas como `CAPTCHA_REQUIRED`, `TWO_FACTOR_REQUIRED`, `SESSION_EXPIRED`,
+`UNKNOWN_QUESTION`, `FORM_NOT_SUPPORTED`, `RESUME_UPLOAD_FAILED` e
+`SUBMISSION_NOT_CONFIRMED` permanecem visíveis para resolução manual. Nenhuma
+dessas proteções é contornada.
+
+### Limitações atuais
+
+- A busca Tavily depende da qualidade e disponibilidade do conteúdo público.
+- O runner genérico não garante compatibilidade com formulários de todas as plataformas.
+- Adaptadores específicos para LinkedIn, Gupy, Indeed, Vagas.com, Catho e InfoJobs ainda precisam ser validados separadamente antes de uso real.
+- Não existe fila persistente: a tentativa assistida é executada pelo processo local do backend.
+- Screenshots de falha não são capturados por padrão para reduzir risco de armazenar dados pessoais.

@@ -74,6 +74,9 @@ export type JobVacancy = {
   location: string | null
   workModel: string | null
   jobUrl: string | null
+  externalId: string | null
+  savedAt: string | null
+  dismissedAt: string | null
   description: string
   publishedAt: string | null
   status: string
@@ -236,6 +239,30 @@ export type LocalJobSearchResult = {
   simulated: true
   platform: 'LOCAL_TEST'
   vacancies: JobVacancy[]
+}
+
+export type JobDiscoveryResult = {
+  source: 'TAVILY'
+  vacancies: JobVacancy[]
+  skippedDismissed: number
+}
+
+export type PlatformSession = {
+  platform: 'LINKEDIN' | 'GUPY' | 'INDEED' | 'VAGAS_COM' | 'CATHO' | 'INFOJOBS'
+  status: string
+  connectedAt: string
+  lastValidatedAt: string | null
+  expiresAt: string | null
+  lastError: string | null
+}
+
+export type PlatformConnection = {
+  connectionId: string
+  platform: PlatformSession['platform']
+  status: 'STARTING' | 'BROWSER_OPENED' | 'WAITING_FOR_LOGIN' | 'AUTHENTICATED' | 'SAVING_SESSION' | 'CONNECTED' | 'TIMEOUT' | 'CANCELLED' | 'FAILED'
+  message: string
+  startedAt: string
+  updatedAt: string
 }
 
 export type ResumeVersion = {
@@ -529,6 +556,18 @@ export async function removeVacancy(id: string) {
   await request<null>(`/vacancies/${id}`, { method: 'DELETE' }, true)
 }
 
+export async function performVacancyAction(
+  id: string,
+  action: 'SAVE' | 'UNSAVE' | 'MANUAL_IN_PROGRESS' | 'SUBMITTED_MANUALLY' | 'DISMISS' | 'RETRY',
+) {
+  const response = await request<ApiEnvelope<{ vacancy: JobVacancy; application: ApiApplication | null }>>(
+    `/vacancies/${id}/actions`,
+    { method: 'POST', body: JSON.stringify({ action }) },
+    true,
+  )
+  return response.data
+}
+
 export async function listAuditEntries(filters: {
   actionType?: string
   status?: string
@@ -725,6 +764,20 @@ export async function searchLocalTestJobs(input: {
   return response.data
 }
 
+export async function discoverJobs(input: {
+  query: string
+  locations?: string[]
+  platforms?: string[]
+  limit?: number
+}) {
+  const response = await request<ApiEnvelope<JobDiscoveryResult>>(
+    '/automation/search',
+    { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
 export async function listAssistedApplications() {
   const response = await request<ApiEnvelope<AssistedApplication[]>>(
     '/automation/reviews',
@@ -759,6 +812,51 @@ export async function simulateAssistedApplicationSubmission(applicationId: strin
     true,
   )
   return response.data
+}
+
+export async function submitAssistedApplication(applicationId: string) {
+  const response = await request<ApiEnvelope<AssistedApplication>>(
+    `/automation/applications/${applicationId}/submit`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function listPlatformSessions() {
+  const response = await request<ApiEnvelope<PlatformSession[]>>('/platform-sessions', {}, true)
+  return response.data
+}
+
+export async function connectPlatform(platform: PlatformSession['platform']) {
+  const response = await request<ApiEnvelope<PlatformConnection>>(
+    `/platform-sessions/${platform}/connect`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function getPlatformConnection(connectionId: string) {
+  const response = await request<ApiEnvelope<PlatformConnection>>(
+    `/platform-sessions/connections/${connectionId}`,
+    {},
+    true,
+  )
+  return response.data
+}
+
+export async function validatePlatformSession(platform: PlatformSession['platform']) {
+  const response = await request<ApiEnvelope<PlatformSession>>(
+    `/platform-sessions/${platform}/validate`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function disconnectPlatform(platform: PlatformSession['platform']) {
+  await request<null>(`/platform-sessions/${platform}`, { method: 'DELETE' }, true)
 }
 
 export async function listResumeVersions() {

@@ -8,6 +8,17 @@ const vacancyFiltersSchema = z.object({
   minimumScore: z.coerce.number().int().min(0).max(100).optional(),
 })
 
+const vacancyActionSchema = z.object({
+  action: z.enum([
+    'SAVE',
+    'UNSAVE',
+    'MANUAL_IN_PROGRESS',
+    'SUBMITTED_MANUALLY',
+    'DISMISS',
+    'RETRY',
+  ]),
+})
+
 export function createVacancyRouter(service: VacancyService, jwtSecret: string) {
   const router = Router()
   router.use(createAuthMiddleware(jwtSecret))
@@ -39,6 +50,24 @@ export function createVacancyRouter(service: VacancyService, jwtSecret: string) 
       return
     }
     response.status(204).send()
+  })
+
+  router.post('/:id/actions', async (request, response) => {
+    const input = vacancyActionSchema.safeParse(request.body)
+    if (!input.success) {
+      response.status(400).json({ error: 'Ação de vaga inválida.', code: 'INVALID_VACANCY_ACTION' })
+      return
+    }
+    const result = await service.performAction(
+      request.userId ?? '',
+      request.params.id ?? '',
+      input.data.action,
+    )
+    if (!result) {
+      response.status(404).json({ error: 'Vaga não encontrada.', code: 'VACANCY_NOT_FOUND' })
+      return
+    }
+    response.json({ data: result })
   })
 
   return router

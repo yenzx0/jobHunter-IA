@@ -5,6 +5,7 @@ import AiHubPage from '@/components/AiHubPage.vue'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import ProfileKnowledgeCard from '@/components/ProfileKnowledgeCard.vue'
 import ResumeCard from '@/components/ResumeCard.vue'
+import PlatformConnectionsCard from '@/components/PlatformConnectionsCard.vue'
 import SiteTour from '@/components/SiteTour.vue'
 import {
   calculateStoredAge,
@@ -1328,6 +1329,8 @@ onBeforeUnmount(() => {
           </article>
 
           <ProfileKnowledgeCard :locale="locale" />
+
+          <PlatformConnectionsCard :locale="locale" />
 
           <article class="content-card account-actions">
             <div>

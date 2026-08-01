@@ -18,6 +18,10 @@ import { AutomationSettingsService } from './modules/automation-settings/automat
 import { ResumeVersionService } from './modules/resume-versions/resume-version.service.js'
 import { AutomationService } from './automation/automation.service.js'
 import { LocalTestJobAdapter } from './automation/platforms/generic/local-test-adapter.js'
+import { PlatformSessionService } from './automation/platform-sessions/platform-session.service.js'
+import { TavilyService } from './automation/tavily/tavily.service.js'
+import { JobDiscoveryService } from './automation/job-discovery.service.js'
+import { PlaywrightApplicationRunner } from './automation/playwright-application-runner.js'
 
 const authRepository = new PrismaAuthRepository(prisma)
 const authService = new AuthService(authRepository, env.JWT_SECRET)
@@ -61,10 +65,26 @@ const vacancyService = new VacancyService(
   env.MIN_COMPATIBILITY_SCORE,
   auditService,
 )
+const platformSessionService = new PlatformSessionService(
+  prisma,
+  auditService,
+  env.PLATFORM_SESSION_ENCRYPTION_KEY,
+  env.PLATFORM_CONNECTION_TIMEOUT_MS,
+  env.INTERACTIVE_PLATFORM_LOGIN_ENABLED,
+)
 const automationService = new AutomationService(
   prisma,
   auditService,
   new LocalTestJobAdapter(),
+  platformSessionService,
+  new PlaywrightApplicationRunner(),
+)
+const tavilyService = new TavilyService(env.TAVILY_API_KEY, env.TAVILY_TIMEOUT_MS)
+const jobDiscoveryService = new JobDiscoveryService(
+  prisma,
+  tavilyService,
+  analysisService,
+  auditService,
 )
 const app = createApp({
   authService,
@@ -80,6 +100,8 @@ const app = createApp({
   automationSettingsService,
   resumeVersionService,
   automationService,
+  platformSessionService,
+  jobDiscoveryService,
 })
 
 app.listen(env.PORT, () => {

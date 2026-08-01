@@ -4,18 +4,22 @@ import AssistedApplicationsPage from '../AssistedApplicationsPage.vue'
 
 const {
   approveAssistedApplication,
+  discoverJobs,
   listAssistedApplications,
+  performVacancyAction,
   prepareAssistedApplication,
   push,
-  searchLocalTestJobs,
   simulateAssistedApplicationSubmission,
+  submitAssistedApplication,
 } = vi.hoisted(() => ({
   approveAssistedApplication: vi.fn<() => Promise<unknown>>(),
+  discoverJobs: vi.fn<() => Promise<unknown>>(),
   listAssistedApplications: vi.fn<() => Promise<unknown>>(),
+  performVacancyAction: vi.fn<() => Promise<unknown>>(),
   prepareAssistedApplication: vi.fn<() => Promise<unknown>>(),
-  push: vi.fn(),
-  searchLocalTestJobs: vi.fn<() => Promise<unknown>>(),
+  push: vi.fn<(location: unknown) => void>(),
   simulateAssistedApplicationSubmission: vi.fn<() => Promise<unknown>>(),
+  submitAssistedApplication: vi.fn<() => Promise<unknown>>(),
 }))
 
 vi.mock('vue-router', () => ({
@@ -25,10 +29,12 @@ vi.mock('vue-router', () => ({
 vi.mock('@/services/api', () => ({
   ApiError: class ApiError extends Error {},
   approveAssistedApplication,
+  discoverJobs,
   listAssistedApplications,
+  performVacancyAction,
   prepareAssistedApplication,
-  searchLocalTestJobs,
   simulateAssistedApplicationSubmission,
+  submitAssistedApplication,
 }))
 
 const vacancy = {
@@ -39,6 +45,9 @@ const vacancy = {
   location: 'São Paulo - SP',
   workModel: 'Híbrido',
   jobUrl: 'local-test://vacancies/frontend-junior',
+  externalId: 'frontend-junior',
+  savedAt: null,
+  dismissedAt: null,
   description: 'Vue 3 e TypeScript',
   publishedAt: null,
   status: 'ANALYZED',
@@ -101,10 +110,10 @@ describe('AssistedApplicationsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     listAssistedApplications.mockResolvedValue([])
-    searchLocalTestJobs.mockResolvedValue({
-      simulated: true,
-      platform: 'LOCAL_TEST',
+    discoverJobs.mockResolvedValue({
+      source: 'TAVILY',
       vacancies: [vacancy],
+      skippedDismissed: 0,
     })
     prepareAssistedApplication.mockResolvedValue(
       application('Aguardando revisão', false),
@@ -121,11 +130,12 @@ describe('AssistedApplicationsPage', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Nenhum envio real nesta etapa.')
+    expect(wrapper.text()).toContain('Você mantém o controle.')
 
+    await wrapper.get('input').setValue('frontend')
     await wrapper.get('.assisted-search').trigger('submit')
     await flushPromises()
-    expect(searchLocalTestJobs).toHaveBeenCalledOnce()
+    expect(discoverJobs).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain(vacancy.title)
 
     const prepareButton = wrapper.findAll('button').find(
@@ -154,4 +164,3 @@ describe('AssistedApplicationsPage', () => {
     expect(wrapper.text()).toContain('Envio simulado')
   })
 })
-

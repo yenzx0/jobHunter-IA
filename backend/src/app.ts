@@ -25,6 +25,10 @@ import { createResumeVersionRouter } from './modules/resume-versions/resume-vers
 import type { ResumeVersionService } from './modules/resume-versions/resume-version.service.js'
 import { createAutomationRouter } from './automation/automation.routes.js'
 import type { AutomationService } from './automation/automation.service.js'
+import { createPlatformSessionRouter } from './automation/platform-sessions/platform-session.routes.js'
+import type { PlatformSessionService } from './automation/platform-sessions/platform-session.service.js'
+import { createJobDiscoveryRouter } from './automation/job-discovery.routes.js'
+import type { JobDiscoveryService } from './automation/job-discovery.service.js'
 
 type AppOptions = {
   authService?: AuthService
@@ -40,6 +44,8 @@ type AppOptions = {
   automationSettingsService?: AutomationSettingsService
   resumeVersionService?: ResumeVersionService
   automationService?: AutomationService
+  platformSessionService?: PlatformSessionService
+  jobDiscoveryService?: JobDiscoveryService
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -113,6 +119,18 @@ export function createApp(options: AppOptions = {}) {
     app.use(
       '/api/automation',
       createAutomationRouter(options.automationService, options.jwtSecret),
+    )
+  }
+  if (options.platformSessionService && options.jwtSecret) {
+    app.use(
+      '/api/platform-sessions',
+      createPlatformSessionRouter(options.platformSessionService, options.jwtSecret),
+    )
+  }
+  if (options.jobDiscoveryService && options.jwtSecret) {
+    app.use(
+      '/api/automation',
+      createJobDiscoveryRouter(options.jobDiscoveryService, options.jwtSecret),
     )
   }
 
