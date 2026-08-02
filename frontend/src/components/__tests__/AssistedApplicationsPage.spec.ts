@@ -22,13 +22,13 @@ vi.mock('@/services/api', () => ({
 describe('AssistedApplicationsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    getAiCentralOverview.mockResolvedValue({ processing: [], pending: [], history: [] })
+    getAiCentralOverview.mockResolvedValue({ processing: [], pending: [] })
     getCurrentUser.mockResolvedValue({ desiredRole: '' })
     discoverJobs.mockResolvedValue({
       source: 'TAVILY',
       vacancies: [],
       skippedDismissed: 0,
-      summary: { found: 4, analyzed: 4, submitted: 1, pending: 3, skippedDismissed: 0 },
+      summary: { found: 4, analyzed: 4, submitted: 1, pending: 3, applicationBatchSize: 5, batches: 1, skippedDismissed: 0 },
     })
   })
 
@@ -38,9 +38,10 @@ describe('AssistedApplicationsPage', () => {
     await wrapper.get('input').setValue('analista de TI júnior')
     await wrapper.get('.ai-central-search').trigger('submit')
     await flushPromises()
-    expect(discoverJobs).toHaveBeenCalledWith({ query: 'analista de TI júnior', limit: 20 })
+    expect(discoverJobs).toHaveBeenCalledWith({ query: 'analista de TI júnior', limit: 30 })
     expect(wrapper.text()).toContain('Resumo da execução')
     expect(wrapper.text()).toContain('4 localizadas')
     expect(wrapper.text()).toContain('3 pendentes')
+    expect(wrapper.text()).toContain('1 lotes de até 5')
   })
 })

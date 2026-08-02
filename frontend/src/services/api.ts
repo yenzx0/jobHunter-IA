@@ -275,6 +275,8 @@ export type JobDiscoveryResult = {
     analyzed: number
     submitted: number
     pending: number
+    applicationBatchSize: number
+    batches: number
     skippedDismissed: number
   }
 }
@@ -298,7 +300,6 @@ export type PendingVacancy = JobVacancy & { lastAttempt: AutomationAttempt | nul
 export type AiCentralOverview = {
   processing: JobVacancy[]
   pending: PendingVacancy[]
-  history: AutomationAttempt[]
 }
 
 export type PlatformSession = {

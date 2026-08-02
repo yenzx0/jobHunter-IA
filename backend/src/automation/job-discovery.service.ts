@@ -1,8 +1,9 @@
-import type { PrismaClient } from '../generated/prisma/client.js'
+import type { JobVacancy, PrismaClient } from '../generated/prisma/client.js'
 import type { AnalysisService } from '../services/analysis.service.js'
 import type { AuditService } from '../services/audit.service.js'
 import type { TavilyJobSearchInput, TavilyService } from './tavily/tavily.service.js'
 import type { AutomationService } from './automation.service.js'
+import { AutomationOperationError } from './automation-errors.js'
 
 export class JobDiscoveryService {
   constructor(
@@ -14,6 +15,23 @@ export class JobDiscoveryService {
   ) {}
 
   async searchAnalyzeAndSave(userId: string, input: TavilyJobSearchInput) {
+    const connectedSessions = await this.prisma.platformSession.findMany({
+      where: { userId, status: 'CONNECTED' },
+      select: { platform: true },
+    })
+    const connectedPlatforms = connectedSessions.map(({ platform }) => platform)
+    const requestedPlatforms = input.platforms?.length
+      ? connectedPlatforms.filter((platform) => input.platforms?.includes(platform))
+      : connectedPlatforms
+    if (!requestedPlatforms.length) {
+      throw new AutomationOperationError(
+        'PLATFORM_NOT_CONNECTED',
+        'Conecte pelo menos uma plataforma no Perfil antes de buscar vagas.',
+        409,
+        'Abra Plataformas conectadas e conclua o login em uma plataforma.',
+      )
+    }
+    const connectedInput = { ...input, platforms: requestedPlatforms }
     await this.auditService.record({
       userId,
       actionType: 'JOB_SEARCH_STARTED',
@@ -23,12 +41,13 @@ export class JobDiscoveryService {
       summary: 'Pesquisa pública de vagas iniciada.',
       metadata: {
         locationCount: input.locations?.length ?? 0,
-        platformCount: input.platforms?.length ?? 0,
+        platformCount: requestedPlatforms.length,
         requestedLimit: input.limit ?? 10,
       },
     })
-    const results = await this.tavily.searchJobs(input)
+    const results = await this.tavily.searchJobs(connectedInput)
     const vacancies = []
+    const candidates: JobVacancy[] = []
     let skippedDismissed = 0
 
     for (const result of results) {
@@ -96,10 +115,18 @@ export class JobDiscoveryService {
           })
         }
       }
-      const automationOutcome = this.automationService
-        ? await this.automationService.processVacancyAutomatically(userId, analyzed.id)
-        : null
-      vacancies.push({ ...analyzed, automationOutcome })
+      candidates.push(analyzed)
+    }
+
+    const applicationBatchSize = 5
+    for (let offset = 0; offset < candidates.length; offset += applicationBatchSize) {
+      const batch = candidates.slice(offset, offset + applicationBatchSize)
+      for (const analyzed of batch) {
+        const automationOutcome = this.automationService
+          ? await this.automationService.processVacancyAutomatically(userId, analyzed.id)
+          : null
+        vacancies.push({ ...analyzed, automationOutcome })
+      }
     }
 
     return {
@@ -113,6 +140,8 @@ export class JobDiscoveryService {
           automationOutcome?.status === 'SUBMITTED_AUTOMATICALLY').length,
         pending: vacancies.filter(({ automationOutcome }) =>
           automationOutcome?.status === 'PENDING_ACTION').length,
+        applicationBatchSize,
+        batches: Math.ceil(vacancies.length / applicationBatchSize),
         skippedDismissed,
       },
     }

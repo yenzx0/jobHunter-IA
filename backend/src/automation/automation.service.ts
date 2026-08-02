@@ -443,7 +443,7 @@ export class AutomationService {
   }
 
   async getCentralOverview(userId: string) {
-    const [processing, pending, attempts] = await Promise.all([
+    const [processing, pending] = await Promise.all([
       this.prisma.jobVacancy.findMany({
         where: { userId, status: { in: ['PROCESSING', 'ANALYZING', 'APPLYING'] } },
         orderBy: { updatedAt: 'desc' },
@@ -455,15 +455,6 @@ export class AutomationService {
         },
         orderBy: { updatedAt: 'desc' },
       }),
-      this.prisma.automationAttempt.findMany({
-        where: { userId, stage: { in: ['SUBMITTED', 'MANUAL_REQUIRED', 'FAILED'] } },
-        include: {
-          vacancy: { select: { title: true, company: true, compatibilityScore: true } },
-          application: { select: { status: true, selectedResumeName: true, submittedAt: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 15,
-      }),
     ])
     return {
       processing,
@@ -471,7 +462,6 @@ export class AutomationService {
         ...vacancy,
         lastAttempt: automationAttempts[0] ?? null,
       })),
-      history: attempts,
     }
   }
 
@@ -757,6 +747,9 @@ export class AutomationService {
             'A candidatura falhou antes de ser confirmada.',
             503,
           )
+      if (connectedPlatform && controlled.code === 'LOGIN_REQUIRED') {
+        await this.platformSessionService.markSessionExpired(userId, connectedPlatform)
+      }
       await this.recordStage(
         userId,
         applicationId,

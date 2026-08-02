@@ -15,7 +15,7 @@ import {
 const props = defineProps<{ locale: 'pt-BR' | 'en' }>()
 const tr = (pt: string, en: string) => props.locale === 'pt-BR' ? pt : en
 const query = ref('')
-const overview = ref<AiCentralOverview>({ processing: [], pending: [], history: [] })
+const overview = ref<AiCentralOverview>({ processing: [], pending: [] })
 const summary = ref<JobDiscoveryResult['summary'] | null>(null)
 const isSearching = ref(false)
 const activeVacancyId = ref<string | null>(null)
@@ -25,9 +25,7 @@ let overviewTimer: number | undefined
 const counters = computed(() => ({
   processing: overview.value.processing.length,
   pending: overview.value.pending.length,
-  submitted: summary.value?.submitted ?? overview.value.history.filter(
-    ({ stage }) => stage === 'SUBMITTED',
-  ).length,
+  submitted: summary.value?.submitted ?? 0,
 }))
 
 function readableError(error: unknown) {
@@ -62,7 +60,7 @@ async function searchJobs() {
   errorMessage.value = ''
   summary.value = null
   try {
-    const result = await discoverJobs({ query: query.value.trim(), limit: 20 })
+    const result = await discoverJobs({ query: query.value.trim(), limit: 30 })
     summary.value = result.summary
     await loadOverview()
   } catch (error) {
@@ -98,7 +96,7 @@ function applyManually(vacancy: PendingVacancy) {
 
 async function act(
   vacancy: PendingVacancy,
-  action: 'SUBMITTED_MANUALLY' | 'DISMISS',
+  action: 'SAVE' | 'SUBMITTED_MANUALLY' | 'DISMISS',
 ) {
   activeVacancyId.value = vacancy.id
   errorMessage.value = ''
@@ -157,6 +155,7 @@ onBeforeUnmount(() => window.clearInterval(overviewTimer))
       <span>{{ summary.analyzed }} {{ tr('analisadas', 'analyzed') }}</span>
       <span>{{ summary.submitted }} {{ tr('enviadas', 'submitted') }}</span>
       <span>{{ summary.pending }} {{ tr('pendentes', 'pending') }}</span>
+      <span>{{ summary.batches }} {{ tr('lotes de até 5', 'batches of up to 5') }}</span>
       <span v-if="summary.skippedDismissed">{{ summary.skippedDismissed }} {{ tr('ignoradas', 'skipped') }}</span>
     </section>
 
@@ -176,9 +175,19 @@ onBeforeUnmount(() => window.clearInterval(overviewTimer))
       <div v-if="overview.pending.length" class="ai-pending-list">
         <article v-for="vacancy in overview.pending" :key="vacancy.id" class="ai-pending-row">
           <div class="ai-pending-main">
-            <span class="assisted-platform">{{ vacancy.platform || 'EXTERNAL' }}</span>
+            <div class="ai-pending-title-row">
+              <span class="assisted-platform">{{ vacancy.platform || 'EXTERNAL' }}</span>
+              <button
+                class="vacancy-star-button"
+                type="button"
+                :title="tr('Salvar vaga', 'Save job')"
+                :aria-label="tr(`Salvar ${vacancy.title}`, `Save ${vacancy.title}`)"
+                :disabled="Boolean(activeVacancyId)"
+                @click="act(vacancy, 'SAVE')"
+              >☆</button>
+            </div>
             <h3>{{ vacancy.title }}</h3>
-            <p>{{ vacancy.company }} · <strong>{{ vacancy.compatibilityScore === null ? '—' : `${vacancy.compatibilityScore}%` }}</strong></p>
+            <p><strong>{{ tr('Empresa:', 'Company:') }}</strong> {{ vacancy.company }} · <strong>{{ vacancy.compatibilityScore === null ? '—' : `${vacancy.compatibilityScore}%` }}</strong></p>
           </div>
           <dl class="ai-pending-details">
             <div><dt>{{ tr('Erro', 'Error') }}</dt><dd>{{ vacancy.lastAttempt?.errorCode || 'TEMPORARY_FAILURE' }}</dd></div>
@@ -198,15 +207,5 @@ onBeforeUnmount(() => window.clearInterval(overviewTimer))
       <p v-else class="empty-copy">{{ tr('Nenhuma pendência no momento.', 'No pending jobs right now.') }}</p>
     </section>
 
-    <section class="ai-central-section">
-      <div class="section-heading"><h2>{{ tr('Histórico recente', 'Recent history') }}</h2></div>
-      <div v-if="overview.history.length" class="ai-compact-list">
-        <article v-for="attempt in overview.history" :key="attempt.id" class="ai-compact-row">
-          <div><strong>{{ attempt.vacancy?.title || tr('Vaga removida', 'Removed job') }}</strong><span>{{ attempt.vacancy?.company }} · {{ attempt.platform }} · {{ attempt.errorCode || attempt.application?.status || attempt.stage }}</span></div>
-          <time :datetime="attempt.createdAt">{{ formatDate(attempt.createdAt) }}</time>
-        </article>
-      </div>
-      <p v-else class="empty-copy">{{ tr('O histórico aparecerá após a primeira execução.', 'History will appear after the first run.') }}</p>
-    </section>
   </section>
 </template>

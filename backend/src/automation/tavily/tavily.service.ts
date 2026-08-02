@@ -90,6 +90,7 @@ export function isLikelyIndividualJobResult(urlValue: string, title: string) {
   if (host.endsWith('glassdoor.com') || host.endsWith('glassdoor.com.br')) {
     return path.includes('/job-listing/') || path.includes('/partner/joblisting/')
   }
+  if (host === 'portal.gupy.io' && path.startsWith('/job-search')) return false
   if (host.endsWith('catho.com.br') && path.startsWith('/vagas/')) return false
   if (host.endsWith('infojobs.com.br') && /^\/vagas-de-.*\.aspx$/i.test(path)) return false
   if (host.endsWith('ziprecruiter.com') && /^\/jobs\//i.test(path)) return false
@@ -107,12 +108,68 @@ export function isLikelyIndividualJobResult(urlValue: string, title: string) {
   return !normalizedTitle.includes('resultados de vagas')
 }
 
+export function isLikelyAvailableJobResult(title: string, description: string) {
+  const text = `${title}\n${description}`.toLowerCase().replace(/\s+/g, ' ')
+  if (/\bencontre\s+\d+\s+vagas\b/i.test(text) || /\b\d+\s+vagas\s+no\s+total\b/i.test(text)) {
+    return false
+  }
+  const unavailableSignals = [
+    /vaga (encerrada|expirada|finalizada|preenchida|indisponível)/i,
+    /processo seletivo (encerrado|finalizado)/i,
+    /não (está|esta) mais (aceitando|recebendo) candidaturas/i,
+    /não estamos (aceitando|recebendo) novas candidaturas/i,
+    /candidaturas? (encerradas?|finalizadas?)/i,
+    /o prazo para (se candidatar|candidatura) (encerrou|terminou)/i,
+    /job (is )?(closed|expired|filled|no longer available)/i,
+    /position (has been )?(closed|filled)/i,
+    /no longer accepting applications/i,
+    /this job is no longer available/i,
+  ]
+  return !unavailableSignals.some((signal) => signal.test(text))
+}
+
+function extractDirectApplicationUrl(description: string) {
+  const candidates = description.match(/https?:\/\/[^\s)\]]+/gi) ?? []
+  return candidates.find((candidate) =>
+    /(?:gupy\.io\/(?:job|jobs)\/|boards\.greenhouse\.io\/[^/]+\/jobs\/|jobs\.lever\.co\/|myworkdayjobs\.com\/[^\s]*job\/)/i.test(candidate),
+  ) ?? null
+}
+
 function parseTitle(value: string) {
   const parts = value.split(/\s+[|–—-]\s+/).map((part) => part.trim()).filter(Boolean)
   return {
     title: (parts[0] || 'Vaga encontrada').slice(0, 160),
     company: (parts[1] || 'Empresa não identificada').slice(0, 120),
   }
+}
+
+function readableTenantName(value: string) {
+  return value
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+    .trim()
+}
+
+export function inferCompanyName(urlValue: string, parsedCompany: string, description: string) {
+  if (parsedCompany !== 'Empresa não identificada') return parsedCompany
+  const contentMatch = description.match(
+    /(?:"(?:companyName|hiringOrganization|company)"\s*:\s*"|(?:empresa|company)\s*:\s*)([^"<>\n|]{2,120})/i,
+  )?.[1]?.trim()
+  if (contentMatch) return contentMatch.slice(0, 120)
+  try {
+    const hostname = new URL(urlValue).hostname.toLowerCase().replace(/^www\./, '')
+    const tenant = hostname.split('.')[0] ?? ''
+    if (hostname.endsWith('.gupy.io') && !['portal', 'login', 'gestao'].includes(tenant)) {
+      return readableTenantName(tenant).slice(0, 120)
+    }
+    if (hostname === 'jobs.lever.co' || hostname === 'boards.greenhouse.io') {
+      const organization = new URL(urlValue).pathname.split('/').filter(Boolean)[0]
+      if (organization) return readableTenantName(organization).slice(0, 120)
+    }
+  } catch {
+    // O nome genérico é mantido quando a URL não puder ser interpretada.
+  }
+  return parsedCompany
 }
 
 export class TavilyService {
@@ -149,10 +206,10 @@ export class TavilyService {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          query: `${input.query}${locationTerms} vagas emprego candidatura`,
+          query: `${input.query}${locationTerms} vagas abertas emprego candidatura`,
           topic: 'general',
           search_depth: 'advanced',
-          max_results: Math.min(Math.max(input.limit ?? 10, 1), 20),
+          max_results: Math.min(Math.max(input.limit ?? 30, 1), 30),
           include_raw_content: true,
           // Sem filtro explícito, a busca permanece aberta para também encontrar
           // páginas próprias de empresas além dos ATS conhecidos.
@@ -196,13 +253,25 @@ export class TavilyService {
         const content = typeof item.content === 'string' ? item.content : ''
         const description = (raw || content).trim().slice(0, 15_000)
         if (description.length < 80) return []
+        if (!isLikelyAvailableJobResult(parsed.title, description)) return []
+        const directApplicationUrl = extractDirectApplicationUrl(description)
+        if (directApplicationUrl) {
+          try {
+            url = canonicalUrl(directApplicationUrl)
+          } catch {
+            // Mantém a URL pública original quando o link direto estiver malformado.
+          }
+        }
+        const platform = inferPlatform(url)
+        if (requestedPlatforms.length && !requestedPlatforms.includes(platform.toLowerCase())) return []
         const externalId = new URL(url).pathname.match(/[\w-]{6,}/)?.[0] ?? null
         return [{
           ...parsed,
+          company: inferCompanyName(url, parsed.company, description),
           externalId,
           description,
           location: input.locations?.[0] ?? null,
-          platform: inferPlatform(url),
+          platform,
           url,
           publishedAt: typeof item.published_date === 'string'
             ? new Date(item.published_date)

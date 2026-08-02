@@ -8,7 +8,7 @@ const searchSchema = z.object({
   query: z.string().trim().min(2).max(200),
   locations: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
   platforms: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
-  limit: z.number().int().min(1).max(20).optional(),
+  limit: z.number().int().min(1).max(30).optional(),
 })
 
 function sendError(response: Response, error: unknown) {

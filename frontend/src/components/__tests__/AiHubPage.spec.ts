@@ -4,7 +4,7 @@ import AiHubPage from '../AiHubPage.vue'
 
 vi.mock('@/services/api', () => ({
   ApiError: class ApiError extends Error {},
-  getAiCentralOverview: vi.fn(async () => ({ processing: [], pending: [], history: [] })),
+  getAiCentralOverview: vi.fn(async () => ({ processing: [], pending: [] })),
   getCurrentUser: vi.fn(async () => ({ desiredRole: 'Analista de Service Desk Jr' })),
   discoverJobs: vi.fn(),
   performVacancyAction: vi.fn(),
@@ -17,7 +17,7 @@ describe('AiHubPage', () => {
     expect(wrapper.text()).toContain('Central IA')
     expect(wrapper.text()).toContain('Buscar vagas')
     expect(wrapper.text()).toContain('Pendentes')
-    expect(wrapper.text()).toContain('Histórico recente')
+    expect(wrapper.text()).not.toContain('Histórico recente')
     expect(wrapper.findAll('.ai-feature-card')).toHaveLength(0)
   })
 })

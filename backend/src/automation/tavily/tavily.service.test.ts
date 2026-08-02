@@ -1,7 +1,46 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AutomationOperationError } from '../automation-errors.js'
-import { isLikelyIndividualJobResult, TavilyService } from './tavily.service.js'
+import {
+  isLikelyAvailableJobResult,
+  isLikelyIndividualJobResult,
+  inferCompanyName,
+  TavilyService,
+} from './tavily.service.js'
+
+test('infers the company name from ATS tenant URLs', () => {
+  assert.equal(
+    inferCompanyName('https://spread.gupy.io/jobs/11744354', 'Empresa não identificada', 'Descrição da vaga'),
+    'Spread',
+  )
+  assert.equal(
+    inferCompanyName('https://jobs.lever.co/example-company/abc', 'Empresa não identificada', 'Description'),
+    'Example Company',
+  )
+})
+
+test('rejects vacancies explicitly marked as closed', () => {
+  assert.equal(isLikelyAvailableJobResult(
+    'Analista de Suporte Júnior',
+    'Esta vaga não está mais aceitando candidaturas.',
+  ), false)
+  assert.equal(isLikelyAvailableJobResult(
+    'Service Desk Analyst',
+    'This job is no longer available and the position has been filled.',
+  ), false)
+  assert.equal(isLikelyAvailableJobResult(
+    'Analista de Suporte Júnior',
+    'Candidate-se para atuar com suporte técnico, atendimento e infraestrutura.',
+  ), true)
+  assert.equal(isLikelyAvailableJobResult(
+    'Vagas Remotas de Técnicos de Suporte de TI',
+    'Encontre 23 vagas remotas disponíveis. 23 vagas no total.',
+  ), false)
+  assert.equal(isLikelyAvailableJobResult(
+    'Analista Service Desk N1',
+    'No momento, não estamos aceitando novas candidaturas para esta vaga.',
+  ), false)
+})
 
 test('rejects job search pages and keeps individual vacancies', () => {
   assert.equal(isLikelyIndividualJobResult(
@@ -27,6 +66,10 @@ test('rejects job search pages and keeps individual vacancies', () => {
   assert.equal(isLikelyIndividualJobResult(
     'https://play.google.com/store/apps/details?id=br.gov.fazenda.receita.eprocesso',
     'e-Processo | Apps on Google Play',
+  ), false)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://portal.gupy.io/job-search/term=suporte',
+    'Portal de Vagas da Gupy',
   ), false)
   assert.equal(isLikelyIndividualJobResult(
     'https://empresa.example/careers/desenvolvedor-front-end-junior',

@@ -169,6 +169,24 @@ export class PlatformSessionService {
     }
     const context = await browser.newContext({ storageState })
     const page = await context.newPage()
+    if (platform === 'GUPY') {
+      const config = getPlatformConfig(platform)
+      await page.goto(config.validationUrl, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      })
+      if (!(await this.isAuthenticated(page, platform))) {
+        await context.close().catch(() => undefined)
+        await browser.close().catch(() => undefined)
+        await this.markSessionExpired(userId, platform)
+        throw new AutomationOperationError(
+          'SESSION_EXPIRED',
+          'A sessão da Gupy não pôde ser reutilizada na candidatura. Reconecte a plataforma.',
+          409,
+          'Reconectar Gupy',
+        )
+      }
+    }
     return { browser, context, page }
   }
 
@@ -402,7 +420,6 @@ export class PlatformSessionService {
 
   private async isAuthenticated(page: Page, platform: SupportedPlatform) {
     const config = getPlatformConfig(platform)
-    const url = page.url().toLowerCase()
     let parsedUrl: URL | null = null
     try {
       parsedUrl = new URL(page.url())
@@ -412,6 +429,7 @@ export class PlatformSessionService {
 
     if (platform === 'GUPY' && parsedUrl && ['gestao.gupy.io', 'login.gupy.io'].includes(parsedUrl.hostname)) {
       const path = parsedUrl.pathname.toLowerCase()
+      if (path.includes('/signin') || path.includes('/signup')) return false
       if (path.startsWith('/candidates') && !path.includes('/signin') && !path.includes('/signup')) {
         return true
       }
@@ -426,9 +444,12 @@ export class PlatformSessionService {
       const path = parsedUrl.pathname.toLowerCase()
       if (path.includes('/main/')) return true
     }
-    const matchesUrl = config.authenticatedUrlFragments.some((fragment) =>
-      url.includes(fragment.toLowerCase()),
-    )
+    const matchesUrl = config.authenticatedUrlFragments.some((fragment) => {
+      const normalizedFragment = fragment.toLowerCase()
+      return normalizedFragment.includes('.')
+        ? (parsedUrl?.hostname.toLowerCase().includes(normalizedFragment) ?? false)
+        : (parsedUrl?.pathname.toLowerCase().includes(normalizedFragment) ?? false)
+    })
     const cookies = await page.context().cookies()
     const hasCookie = config.authenticationCookieNames.some((name) =>
       cookies.some((cookie) => cookie.name === name && Boolean(cookie.value)),
