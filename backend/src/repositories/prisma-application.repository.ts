@@ -11,7 +11,12 @@ export class PrismaApplicationRepository implements ApplicationRepository {
 
   async listByUser(userId: string) {
     const applications = await this.prisma.application.findMany({
-      where: { userId },
+      where: {
+        userId,
+        status: {
+          in: ['Salva', 'Candidatado', 'Entrevista', 'SUBMITTED_AUTOMATICALLY', 'SUBMITTED_MANUALLY'],
+        },
+      },
       orderBy: { updatedAt: 'desc' },
     })
     return applications.map(this.toRecord)
@@ -93,8 +98,13 @@ export class PrismaApplicationRepository implements ApplicationRepository {
         )
       : []
 
+    const publicStatus = application.status === 'SUBMITTED_AUTOMATICALLY'
+      || application.status === 'SUBMITTED_MANUALLY'
+      ? 'Candidatado'
+      : application.status
     return {
       ...application,
+      status: publicStatus,
       preparation,
     }
   }

@@ -1,7 +1,7 @@
 import type { JobVacancy, PrismaClient } from '../generated/prisma/client.js'
 import type { AnalysisService } from '../services/analysis.service.js'
 import type { AuditService } from '../services/audit.service.js'
-import type { TavilyJobSearchInput, TavilyService } from './tavily/tavily.service.js'
+import type { TavilyJobResult, TavilyJobSearchInput, TavilyService } from './tavily/tavily.service.js'
 import type { AutomationService } from './automation.service.js'
 import { AutomationOperationError } from './automation-errors.js'
 
@@ -45,12 +45,29 @@ export class JobDiscoveryService {
         requestedLimit: input.limit ?? 10,
       },
     })
-    const results = await this.tavily.searchJobs(connectedInput)
+    const results: TavilyJobResult[] = []
+    const perPlatformLimit = Math.max(1, Math.ceil((input.limit ?? 30) / requestedPlatforms.length))
+    let lastSearchError: unknown = null
+    for (const platform of requestedPlatforms) {
+      try {
+        const platformResults = await this.tavily.searchJobs({
+          ...connectedInput,
+          platforms: [platform],
+          limit: perPlatformLimit,
+        })
+        results.push(...platformResults)
+      } catch (error) {
+        lastSearchError = error
+      }
+    }
+    const uniqueResults = [...new Map(results.map((result) => [result.dedupeKey, result])).values()]
+      .slice(0, input.limit ?? 30)
+    if (!uniqueResults.length && lastSearchError) throw lastSearchError
     const vacancies = []
     const candidates: JobVacancy[] = []
     let skippedDismissed = 0
 
-    for (const result of results) {
+    for (const result of uniqueResults) {
       const existing = await this.prisma.jobVacancy.findUnique({
         where: { userId_dedupeKey: { userId, dedupeKey: result.dedupeKey } },
       })

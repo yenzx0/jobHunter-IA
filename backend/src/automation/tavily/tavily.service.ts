@@ -135,7 +135,16 @@ function extractDirectApplicationUrl(description: string) {
   ) ?? null
 }
 
-function parseTitle(value: string) {
+export function parseTitle(value: string) {
+  const linkedInHiring = value.match(
+    /^A empresa\s+(.+?)\s+está contratando para o cargo de\s+(.+?)(?:\s+em:\s+.+)?$/i,
+  )
+  if (linkedInHiring) {
+    return {
+      title: linkedInHiring[2]!.trim().slice(0, 160),
+      company: linkedInHiring[1]!.trim().slice(0, 120),
+    }
+  }
   const parts = value.split(/\s+[|–—-]\s+/).map((part) => part.trim()).filter(Boolean)
   return {
     title: (parts[0] || 'Vaga encontrada').slice(0, 160),

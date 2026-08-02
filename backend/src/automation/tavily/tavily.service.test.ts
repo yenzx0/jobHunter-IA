@@ -5,8 +5,16 @@ import {
   isLikelyAvailableJobResult,
   isLikelyIndividualJobResult,
   inferCompanyName,
+  parseTitle,
   TavilyService,
 } from './tavily.service.js'
+
+test('extracts company and role from LinkedIn hiring titles', () => {
+  assert.deepEqual(
+    parseTitle('A empresa Liax Tech está contratando para o cargo de Desenvolvedor React JR em: Brasil'),
+    { title: 'Desenvolvedor React JR', company: 'Liax Tech' },
+  )
+})
 
 test('infers the company name from ATS tenant URLs', () => {
   assert.equal(
