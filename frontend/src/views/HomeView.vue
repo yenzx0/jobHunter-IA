@@ -22,7 +22,6 @@ import {
 } from '@/utils/dashboard-metrics'
 import {
   ApiError,
-  clearAuthToken,
   createApplication,
   getCurrentUser,
   listApplications,
@@ -75,7 +74,17 @@ const isThemeChanging = ref(false)
 const showSiteTour = ref(false)
 const profileForm = reactive({
   name: '',
+  email: '',
   birthDate: '',
+  cpf: '',
+  rg: '',
+  phone: '',
+  postalCode: '',
+  address: '',
+  addressNumber: '',
+  neighborhood: '',
+  state: '',
+  country: 'Brasil',
   desiredRole: '',
   city: '',
   bio: '',
@@ -330,6 +339,12 @@ function formatInterviewDate(value: string | null) {
   }).format(date)
 }
 
+function maskDocument(value: string | null | undefined) {
+  if (!value) return tr('Não informado', 'Not provided')
+  const visible = value.replace(/\D/g, '').slice(-4) || value.slice(-4)
+  return `••••••${visible}`
+}
+
 function interviewDay(value: string | null) {
   if (!value) return '—'
   const date = new Date(value)
@@ -491,7 +506,17 @@ function apiErrorMessage(error: unknown) {
 
 function openProfileEditor() {
   profileForm.name = currentUser.value?.name || ''
+  profileForm.email = currentUser.value?.email || ''
   profileForm.birthDate = formatStoredBirthDate(currentUser.value?.birthDate ?? null)
+  profileForm.cpf = currentUser.value?.cpf || ''
+  profileForm.rg = currentUser.value?.rg || ''
+  profileForm.phone = currentUser.value?.phone || ''
+  profileForm.postalCode = currentUser.value?.postalCode || ''
+  profileForm.address = currentUser.value?.address || ''
+  profileForm.addressNumber = currentUser.value?.addressNumber || ''
+  profileForm.neighborhood = currentUser.value?.neighborhood || ''
+  profileForm.state = currentUser.value?.state || ''
+  profileForm.country = currentUser.value?.country || 'Brasil'
   profileForm.desiredRole = currentUser.value?.desiredRole || ''
   profileForm.city = currentUser.value?.city || ''
   profileForm.bio = currentUser.value?.bio || ''
@@ -538,7 +563,17 @@ async function saveProfile() {
   try {
     currentUser.value = await updateCurrentUser({
       name,
+      email: profileForm.email,
       birthDate: profileForm.birthDate,
+      cpf: profileForm.cpf,
+      rg: profileForm.rg,
+      phone: profileForm.phone,
+      postalCode: profileForm.postalCode,
+      address: profileForm.address,
+      addressNumber: profileForm.addressNumber,
+      neighborhood: profileForm.neighborhood,
+      state: profileForm.state,
+      country: profileForm.country,
       desiredRole: profileForm.desiredRole,
       city: profileForm.city,
       bio: profileForm.bio,
@@ -581,11 +616,6 @@ async function loadDashboard() {
   }
 }
 
-async function logout() {
-  clearAuthToken()
-  await router.replace('/entrar')
-}
-
 function startSiteTour() {
   showSiteTour.value = true
 }
@@ -593,10 +623,6 @@ function startSiteTour() {
 function closeSiteTour() {
   localStorage.setItem(siteTourStorageKey, 'completed')
   showSiteTour.value = false
-}
-
-function handleUnauthorized() {
-  router.replace('/entrar')
 }
 
 async function handleProfileAutofilled() {
@@ -628,7 +654,6 @@ function toggleLocale() {
 }
 
 document.documentElement.lang = locale.value
-window.addEventListener('jobhunter:unauthorized', handleUnauthorized)
 window.addEventListener('jobhunter:profile-autofilled', handleProfileAutofilled)
 onMounted(async () => {
   await loadDashboard()
@@ -637,7 +662,6 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('jobhunter:unauthorized', handleUnauthorized)
   window.removeEventListener('jobhunter:profile-autofilled', handleProfileAutofilled)
 })
 </script>
@@ -673,10 +697,6 @@ onBeforeUnmount(() => {
         </RouterLink>
         <RouterLink class="nav-link nav-link-ai" to="/central-ia" data-tour="ai-hub">
           <span aria-hidden="true">✦</span> {{ tr('Central IA', 'AI Hub') }}
-          <b>7</b>
-        </RouterLink>
-        <RouterLink class="nav-link" to="/perfil" data-tour="profile">
-          <span aria-hidden="true">♙</span> {{ tr('Meu perfil', 'My profile') }}
         </RouterLink>
       </nav>
 
@@ -1124,6 +1144,17 @@ onBeforeUnmount(() => {
               </label>
 
               <label class="form-field">
+                <span>{{ tr('E-mail para candidaturas', 'Application email') }} <b>*</b></span>
+                <input
+                  v-model.trim="profileForm.email"
+                  type="email"
+                  autocomplete="email"
+                  maxlength="191"
+                  required
+                />
+              </label>
+
+              <label class="form-field">
                 <span>{{ tr('Data de nascimento', 'Date of birth') }} <b>*</b></span>
                 <input
                   :value="profileForm.birthDate"
@@ -1135,6 +1166,51 @@ onBeforeUnmount(() => {
                   required
                   @input="updateProfileBirthDate"
                 />
+              </label>
+
+              <label class="form-field">
+                <span>CPF</span>
+                <input v-model.trim="profileForm.cpf" type="text" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" />
+              </label>
+
+              <label class="form-field">
+                <span>RG</span>
+                <input v-model.trim="profileForm.rg" type="text" maxlength="30" />
+              </label>
+
+              <label class="form-field">
+                <span>{{ tr('Telefone', 'Phone') }}</span>
+                <input v-model.trim="profileForm.phone" type="tel" autocomplete="tel" maxlength="30" placeholder="(11) 99999-9999" />
+              </label>
+
+              <label class="form-field">
+                <span>CEP</span>
+                <input v-model.trim="profileForm.postalCode" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="12" placeholder="00000-000" />
+              </label>
+
+              <label class="form-field form-field-full">
+                <span>{{ tr('Endereço', 'Address') }}</span>
+                <input v-model.trim="profileForm.address" type="text" autocomplete="street-address" maxlength="255" />
+              </label>
+
+              <label class="form-field">
+                <span>{{ tr('Número', 'Number') }}</span>
+                <input v-model.trim="profileForm.addressNumber" type="text" maxlength="20" />
+              </label>
+
+              <label class="form-field">
+                <span>{{ tr('Bairro', 'Neighborhood') }}</span>
+                <input v-model.trim="profileForm.neighborhood" type="text" maxlength="120" />
+              </label>
+
+              <label class="form-field">
+                <span>{{ tr('Estado', 'State') }}</span>
+                <input v-model.trim="profileForm.state" type="text" autocomplete="address-level1" maxlength="80" />
+              </label>
+
+              <label class="form-field">
+                <span>{{ tr('País', 'Country') }}</span>
+                <input v-model.trim="profileForm.country" type="text" autocomplete="country-name" maxlength="80" />
               </label>
 
               <label class="form-field">
@@ -1218,12 +1294,6 @@ onBeforeUnmount(() => {
                 />
               </label>
 
-              <div class="profile-locked-email">
-                <span>{{ tr('E-mail da conta', 'Account email') }}</span>
-                <strong>{{ currentUser?.email }}</strong>
-                <small>{{ tr('O e-mail não pode ser alterado nesta etapa.', 'Email cannot be changed at this stage.') }}</small>
-              </div>
-
               <p v-if="profileError" class="auth-error profile-form-error" role="alert">
                 {{ profileError }}
               </p>
@@ -1258,6 +1328,22 @@ onBeforeUnmount(() => {
                 <dd>
                   {{ currentAge !== null ? tr(`${currentAge} anos`, `${currentAge} years old`) : tr('Não calculada', 'Not calculated') }}
                 </dd>
+              </div>
+              <div>
+                <dt>CPF</dt>
+                <dd>{{ maskDocument(currentUser?.cpf) }}</dd>
+              </div>
+              <div>
+                <dt>RG</dt>
+                <dd>{{ maskDocument(currentUser?.rg) }}</dd>
+              </div>
+              <div>
+                <dt>{{ tr('Telefone', 'Phone') }}</dt>
+                <dd>{{ currentUser?.phone || tr('Não informado', 'Not provided') }}</dd>
+              </div>
+              <div>
+                <dt>{{ tr('Endereço', 'Address') }}</dt>
+                <dd>{{ [currentUser?.address, currentUser?.addressNumber, currentUser?.neighborhood, currentUser?.city, currentUser?.state, currentUser?.postalCode, currentUser?.country].filter(Boolean).join(', ') || tr('Não informado', 'Not provided') }}</dd>
               </div>
               <div>
                 <dt>{{ tr('Membro desde', 'Member since') }}</dt>
@@ -1334,17 +1420,14 @@ onBeforeUnmount(() => {
 
           <article class="content-card account-actions">
             <div>
-              <p class="eyebrow">{{ tr('SESSÃO', 'SESSION') }}</p>
-              <h2>{{ tr('Controle da conta', 'Account controls') }}</h2>
-              <p>{{ tr('Encerre o acesso neste navegador quando terminar.', 'Sign out on this browser when you are done.') }}</p>
+              <p class="eyebrow">{{ tr('HISTÓRICO', 'HISTORY') }}</p>
+              <h2>{{ tr('Auditoria do sistema', 'System audit') }}</h2>
+              <p>{{ tr('Consulte as ações registradas pelo JobHunter.', 'Review the actions recorded by JobHunter.') }}</p>
             </div>
             <div class="account-action-buttons">
               <RouterLink class="secondary-button" to="/central-ia?section=audit">
                 {{ tr('Ver auditoria', 'View audit') }}
               </RouterLink>
-              <button class="danger-button" type="button" @click="logout">
-                {{ tr('Sair da minha conta', 'Sign out of my account') }}
-              </button>
             </div>
           </article>
         </div>

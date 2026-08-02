@@ -38,6 +38,12 @@ const platformDomains: Record<string, string> = {
   'vagas.com.br': 'VAGAS_COM',
   'catho.com.br': 'CATHO',
   'infojobs.com.br': 'INFOJOBS',
+  'glassdoor.com': 'GLASSDOOR',
+  'glassdoor.com.br': 'GLASSDOOR',
+  'atracaodetalentos.totvs.app': 'TOTVS',
+  'novotrampo.com.br': 'TOTVS',
+  'centraldocandidato.totvs.app': 'TOTVS',
+  'totvs.com': 'TOTVS',
   'greenhouse.io': 'GREENHOUSE',
   'lever.co': 'LEVER',
   'myworkdayjobs.com': 'WORKDAY',
@@ -60,6 +66,45 @@ function inferPlatform(url: string) {
     hostname === domain || hostname.endsWith(`.${domain}`),
   )
   return match?.[1] ?? 'EXTERNAL'
+}
+
+export function isLikelyIndividualJobResult(urlValue: string, title: string) {
+  let url: URL
+  try {
+    url = new URL(urlValue)
+  } catch {
+    return false
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, '')
+  const path = url.pathname.toLowerCase()
+  const normalizedTitle = title.toLowerCase()
+
+  if (/\b\d+[+.\s]*\s*(vagas|ofertas|jobs)\b/i.test(title)) return false
+  if (/^(vagas|ofertas|empregos)\s+(de|para)\b/i.test(title)) return false
+  if (/jobs?\s*\(now hiring\)/i.test(title)) return false
+
+  if (host.endsWith('linkedin.com')) return path.includes('/jobs/view/')
+  if (host.endsWith('indeed.com') || host.endsWith('indeed.com.br')) {
+    return path.includes('/viewjob') || url.searchParams.has('jk')
+  }
+  if (host.endsWith('glassdoor.com') || host.endsWith('glassdoor.com.br')) {
+    return path.includes('/job-listing/') || path.includes('/partner/joblisting/')
+  }
+  if (host.endsWith('catho.com.br') && path.startsWith('/vagas/')) return false
+  if (host.endsWith('infojobs.com.br') && /^\/vagas-de-.*\.aspx$/i.test(path)) return false
+  if (host.endsWith('ziprecruiter.com') && /^\/jobs\//i.test(path)) return false
+  if (host.endsWith('programathor.com.br') && /^\/jobs-[^/]+$/i.test(path)) return false
+  if (host.endsWith('bairesdev.com') && path.startsWith('/pt/vagas-remotas-')) return false
+  if (host.endsWith('roberthalf.com') && path.includes('/vagas/')) return false
+
+  const knownPlatformHost = Object.keys(platformDomains).some((domain) =>
+    host === domain || host.endsWith(`.${domain}`),
+  )
+  const externalJobMarker = /\/(job|jobs|vaga|vagas|vacancy|vacancies|career|careers|position|positions|opportunity|opportunities|trabalhe-conosco)(\/|-)/i.test(path)
+    || /^(jobs|careers|talent)\./i.test(host)
+  if (!knownPlatformHost && !externalJobMarker) return false
+
+  return !normalizedTitle.includes('resultados de vagas')
 }
 
 function parseTitle(value: string) {
@@ -109,7 +154,9 @@ export class TavilyService {
           search_depth: 'advanced',
           max_results: Math.min(Math.max(input.limit ?? 10, 1), 20),
           include_raw_content: true,
-          include_domains: domains.length ? domains : undefined,
+          // Sem filtro explícito, a busca permanece aberta para também encontrar
+          // páginas próprias de empresas além dos ATS conhecidos.
+          include_domains: requestedPlatforms.length && domains.length ? domains : undefined,
         }),
         signal: controller.signal,
       })
@@ -143,6 +190,7 @@ export class TavilyService {
         } catch {
           return []
         }
+        if (!isLikelyIndividualJobResult(url, item.title)) return []
         const parsed = parseTitle(item.title)
         const raw = typeof item.raw_content === 'string' ? item.raw_content : ''
         const content = typeof item.content === 'string' ? item.content : ''

@@ -13,6 +13,15 @@ model User {
   name               String              @db.VarChar(120)
   birthDate          DateTime?           @db.Date
   passwordHash       String              @db.VarChar(255)
+  cpf                String?             @db.VarChar(14)
+  rg                 String?             @db.VarChar(30)
+  phone              String?             @db.VarChar(30)
+  postalCode         String?             @db.VarChar(12)
+  address            String?             @db.VarChar(255)
+  addressNumber      String?             @db.VarChar(20)
+  neighborhood       String?             @db.VarChar(120)
+  state              String?             @db.VarChar(80)
+  country            String?             @default("Brasil") @db.VarChar(80)
   desiredRole        String?             @db.VarChar(160)
   city               String?             @db.VarChar(160)
   bio                String?             @db.Text

@@ -7,6 +7,12 @@ type AuthTokenPayload = {
 
 export function createAuthMiddleware(jwtSecret: string) {
   return (request: Request, response: Response, next: NextFunction) => {
+    // No modo de usuário único, o app já definiu o dono dos dados globalmente.
+    if (request.userId) {
+      next()
+      return
+    }
+
     const authorization = request.headers.authorization
     const [scheme, token] = authorization?.split(' ') ?? []
 

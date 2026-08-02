@@ -5,6 +5,8 @@ export const supportedPlatforms = [
   'VAGAS_COM',
   'CATHO',
   'INFOJOBS',
+  'GLASSDOOR',
+  'TOTVS',
 ] as const
 
 export type SupportedPlatform = typeof supportedPlatforms[number]
@@ -30,9 +32,12 @@ const configurations: Record<SupportedPlatform, PlatformConfig> = {
   GUPY: {
     platform: 'GUPY',
     label: 'Gupy',
-    loginUrl: 'https://login.gupy.io/',
-    validationUrl: 'https://portal.gupy.io/',
-    authenticatedUrlFragments: ['portal.gupy.io'],
+    loginUrl: 'https://login.gupy.io/candidates',
+    validationUrl: 'https://gestao.gupy.io/candidates/applications',
+    authenticatedUrlFragments: [
+      '/candidates/applications',
+      '/candidates/profile',
+    ],
     authenticationCookieNames: [],
   },
   INDEED: {
@@ -41,7 +46,7 @@ const configurations: Record<SupportedPlatform, PlatformConfig> = {
     loginUrl: 'https://secure.indeed.com/auth',
     validationUrl: 'https://myjobs.indeed.com/',
     authenticatedUrlFragments: ['myjobs.indeed'],
-    authenticationCookieNames: ['CTK'],
+    authenticationCookieNames: [],
   },
   VAGAS_COM: {
     platform: 'VAGAS_COM',
@@ -54,17 +59,39 @@ const configurations: Record<SupportedPlatform, PlatformConfig> = {
   CATHO: {
     platform: 'CATHO',
     label: 'Catho',
-    loginUrl: 'https://www.catho.com.br/login/',
-    validationUrl: 'https://www.catho.com.br/area-candidato/',
-    authenticatedUrlFragments: ['/area-candidato'],
+    loginUrl: 'https://seguro.catho.com.br/signin/entrar?b2b=true',
+    validationUrl: 'https://seguro.catho.com.br/',
+    authenticatedUrlFragments: ['/area-candidato', '/perfil', '/curriculo'],
     authenticationCookieNames: [],
   },
   INFOJOBS: {
     platform: 'INFOJOBS',
     label: 'InfoJobs',
-    loginUrl: 'https://login.infojobs.com.br/',
+    loginUrl: 'https://www.infojobs.com.br/candidate/',
     validationUrl: 'https://www.infojobs.com.br/Candidate/',
     authenticatedUrlFragments: ['/candidate'],
+    authenticationCookieNames: [],
+  },
+  GLASSDOOR: {
+    platform: 'GLASSDOOR',
+    label: 'Glassdoor',
+    loginUrl: 'https://www.glassdoor.com/member/profile/login',
+    validationUrl: 'https://www.glassdoor.com/member/home/index.htm',
+    authenticatedUrlFragments: ['/member/home/', '/member/profile/index'],
+    authenticationCookieNames: [],
+  },
+  TOTVS: {
+    platform: 'TOTVS',
+    label: 'TOTVS',
+    loginUrl: 'https://atracaodetalentos.totvs.app/',
+    validationUrl: 'https://centraldocandidato.totvs.app/undefined/main/home',
+    authenticatedUrlFragments: [
+      'centraldocandidato.totvs.app',
+      '/main/home',
+      '/candidato',
+      '/candidate',
+      '/perfil',
+    ],
     authenticationCookieNames: [],
   },
 }

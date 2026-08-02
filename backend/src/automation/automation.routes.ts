@@ -66,6 +66,22 @@ export function createAutomationRouter(
     }
   })
 
+  router.get('/central', async (request, response) => {
+    try {
+      response.json({ data: await service.getCentralOverview(request.userId ?? '') })
+    } catch (error) {
+      sendError(response, error)
+    }
+  })
+
+  router.post('/vacancies/:id/retry', async (request, response) => {
+    try {
+      response.json({ data: await service.retryVacancy(request.userId ?? '', request.params.id) })
+    } catch (error) {
+      sendError(response, error)
+    }
+  })
+
   router.post('/vacancies/:id/prepare', async (request, response) => {
     try {
       const application = await service.prepareApplication(

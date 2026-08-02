@@ -78,12 +78,12 @@ const steps = computed<TourStep[]>(() => [
     icon: '✦',
     title: tr('Central IA', 'AI Hub'),
     description: tr(
-      'Análises, vagas, conhecimento, currículos, respostas, auditoria e preferências ficam juntas.',
-      'Analysis, jobs, knowledge, answers, audit, and preferences live together.',
+      'Busque vagas e acompanhe processamento, pendências e resultados.',
+      'Search jobs and follow processing, pending actions, and results.',
     ),
     tip: tr(
-      'O Hunter explica cada ferramenta dentro da própria Central IA.',
-      'Hunter explains each tool inside the AI Hub.',
+      'Use uma palavra-chave; a Central organiza o restante do fluxo.',
+      'Use one keyword; the AI Hub organizes the rest of the flow.',
     ),
   },
   {

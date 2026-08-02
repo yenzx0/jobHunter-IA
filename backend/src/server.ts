@@ -25,6 +25,26 @@ import { PlaywrightApplicationRunner } from './automation/playwright-application
 
 const authRepository = new PrismaAuthRepository(prisma)
 const authService = new AuthService(authRepository, env.JWT_SECRET)
+const singleUserCandidates = await prisma.user.findMany({
+  select: {
+    id: true,
+    _count: { select: { knowledgeDocuments: true, applications: true } },
+    resume: { select: { id: true } },
+  },
+})
+const selectedSingleUser = singleUserCandidates.sort((left, right) => {
+  const leftScore = left._count.knowledgeDocuments * 100 + (left.resume ? 50 : 0) + left._count.applications
+  const rightScore = right._count.knowledgeDocuments * 100 + (right.resume ? 50 : 0) + right._count.applications
+  return rightScore - leftScore
+})[0]
+const singleUser = selectedSingleUser
+  ?? await prisma.user.create({
+    data: {
+      name: 'Meu perfil',
+      email: 'local@jobhunter.ai',
+      passwordHash: 'LOGIN_DISABLED',
+    },
+  })
 const applicationRepository = new PrismaApplicationRepository(prisma)
 const geminiService = new GeminiService({
   apiKey: env.GEMINI_API_KEY,
@@ -85,8 +105,10 @@ const jobDiscoveryService = new JobDiscoveryService(
   tavilyService,
   analysisService,
   auditService,
+  automationService,
 )
 const app = createApp({
+  singleUserId: singleUser.id,
   authService,
   jwtSecret: env.JWT_SECRET,
   applicationRepository,

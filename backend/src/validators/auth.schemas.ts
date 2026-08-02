@@ -75,7 +75,17 @@ const optionalUrl = z
 
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(120),
+  email: z.string().trim().toLowerCase().email().max(191).optional(),
   birthDate: birthDateSchema,
+  cpf: optionalText(14),
+  rg: optionalText(30),
+  phone: optionalText(30),
+  postalCode: optionalText(12),
+  address: optionalText(255),
+  addressNumber: optionalText(20),
+  neighborhood: optionalText(120),
+  state: optionalText(80),
+  country: optionalText(80),
   desiredRole: optionalText(160),
   city: optionalText(160),
   bio: optionalText(1200),

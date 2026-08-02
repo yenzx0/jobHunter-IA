@@ -2,6 +2,7 @@ import type { PrismaClient } from '../generated/prisma/client.js'
 import type { AnalysisService } from '../services/analysis.service.js'
 import type { AuditService } from '../services/audit.service.js'
 import type { TavilyJobSearchInput, TavilyService } from './tavily/tavily.service.js'
+import type { AutomationService } from './automation.service.js'
 
 export class JobDiscoveryService {
   constructor(
@@ -9,6 +10,7 @@ export class JobDiscoveryService {
     private readonly tavily: TavilyService,
     private readonly analysisService: AnalysisService,
     private readonly auditService: AuditService,
+    private readonly automationService?: AutomationService,
   ) {}
 
   async searchAnalyzeAndSave(userId: string, input: TavilyJobSearchInput) {
@@ -81,6 +83,10 @@ export class JobDiscoveryService {
       let analyzed = vacancy
       if (vacancy.compatibilityScore === null) {
         try {
+          await this.prisma.jobVacancy.update({
+            where: { id: vacancy.id },
+            data: { status: 'ANALYZING' },
+          })
           await this.analysisService.analyzeExistingVacancy(userId, vacancy.id, 'pt-BR')
           analyzed = await this.prisma.jobVacancy.findUniqueOrThrow({ where: { id: vacancy.id } })
         } catch {
@@ -90,9 +96,25 @@ export class JobDiscoveryService {
           })
         }
       }
-      vacancies.push(analyzed)
+      const automationOutcome = this.automationService
+        ? await this.automationService.processVacancyAutomatically(userId, analyzed.id)
+        : null
+      vacancies.push({ ...analyzed, automationOutcome })
     }
 
-    return { source: 'TAVILY' as const, vacancies, skippedDismissed }
+    return {
+      source: 'TAVILY' as const,
+      vacancies,
+      skippedDismissed,
+      summary: {
+        found: vacancies.length,
+        analyzed: vacancies.filter(({ compatibilityScore }) => compatibilityScore !== null).length,
+        submitted: vacancies.filter(({ automationOutcome }) =>
+          automationOutcome?.status === 'SUBMITTED_AUTOMATICALLY').length,
+        pending: vacancies.filter(({ automationOutcome }) =>
+          automationOutcome?.status === 'PENDING_ACTION').length,
+        skippedDismissed,
+      },
+    }
   }
 }

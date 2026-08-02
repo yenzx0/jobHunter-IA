@@ -25,6 +25,15 @@ export type AutomationCandidate = {
   userId: string
   name: string
   email: string
+  cpf: string | null
+  rg: string | null
+  phone: string | null
+  postalCode: string | null
+  address: string | null
+  addressNumber: string | null
+  neighborhood: string | null
+  state: string | null
+  country: string | null
   city: string | null
   desiredRole: string | null
   professionalSummary: string | null
@@ -60,6 +69,15 @@ export type AutomationApplicationDraft = {
   company: string
   candidateName: string
   candidateEmail: string
+  candidateCpf?: string | null
+  candidateRg?: string | null
+  candidatePhone?: string | null
+  candidatePostalCode?: string | null
+  candidateAddress?: string | null
+  candidateAddressNumber?: string | null
+  candidateNeighborhood?: string | null
+  candidateState?: string | null
+  candidateCountry?: string | null
   resumeId: string
   resumeName: string
   applicationMessage: string
@@ -80,4 +98,3 @@ export type AutomationSubmissionResult = {
   message: string
   manualActionReasons: string[]
 }
-

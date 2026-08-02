@@ -37,7 +37,7 @@ export class AutomationError extends Error {
 type StoredPreparation = {
   draft: AutomationApplicationDraft
   approval: {
-    required: true
+    required: boolean
     approved: boolean
     approvedAt: string | null
     approvedBy: string | null
@@ -172,7 +172,11 @@ export class AutomationService {
     }
   }
 
-  async prepareApplication(userId: string, vacancyId: string) {
+  async prepareApplication(
+    userId: string,
+    vacancyId: string,
+    options: { automatic?: boolean } = {},
+  ) {
     const [vacancy, user, settings, resume, approvedAnswers] = await Promise.all([
       this.prisma.jobVacancy.findFirst({ where: { id: vacancyId, userId } }),
       this.prisma.user.findUnique({
@@ -181,6 +185,15 @@ export class AutomationService {
           id: true,
           name: true,
           email: true,
+          cpf: true,
+          rg: true,
+          phone: true,
+          postalCode: true,
+          address: true,
+          addressNumber: true,
+          neighborhood: true,
+          state: true,
+          country: true,
           city: true,
           desiredRole: true,
           bio: true,
@@ -241,6 +254,15 @@ export class AutomationService {
       userId,
       name: user.name,
       email: user.email,
+      cpf: user.cpf,
+      rg: user.rg,
+      phone: user.phone,
+      postalCode: user.postalCode,
+      address: user.address,
+      addressNumber: user.addressNumber,
+      neighborhood: user.neighborhood,
+      state: user.state,
+      country: user.country,
       city: user.city,
       desiredRole: user.desiredRole,
       professionalSummary: user.bio,
@@ -264,7 +286,10 @@ export class AutomationService {
       draft = await this.adapter.prepareApplication(job, candidate)
     } else {
       const platform = normalizePlatform(vacancy.platform ?? '')
-      if (!platform) {
+      const publicPlatform = ['GREENHOUSE', 'LEVER', 'WORKDAY', 'EXTERNAL'].includes(
+        vacancy.platform ?? '',
+      )
+      if (!platform && !publicPlatform) {
         throw new AutomationError(
           'AUTOMATION_PLATFORM_UNSUPPORTED',
           'Esta plataforma ainda não possui conexão assistida.',
@@ -280,13 +305,22 @@ export class AutomationService {
         ? latestAnalysis.result as Record<string, unknown>
         : null
       draft = {
-        platform,
+        platform: platform ?? vacancy.platform ?? 'EXTERNAL',
         vacancyExternalId: vacancy.externalId ?? vacancy.id,
         jobUrl: vacancy.jobUrl,
         role: vacancy.title,
         company: vacancy.company,
         candidateName: user.name,
         candidateEmail: user.email,
+        candidateCpf: user.cpf,
+        candidateRg: user.rg,
+        candidatePhone: user.phone,
+        candidatePostalCode: user.postalCode,
+        candidateAddress: user.address,
+        candidateAddressNumber: user.addressNumber,
+        candidateNeighborhood: user.neighborhood,
+        candidateState: user.state,
+        candidateCountry: user.country,
         resumeId: resume.id,
         resumeName: resume.originalName,
         applicationMessage: typeof result?.applicationMessage === 'string'
@@ -308,10 +342,10 @@ export class AutomationService {
     const preparation: StoredPreparation = {
       draft,
       approval: {
-        required: true,
-        approved: false,
-        approvedAt: null,
-        approvedBy: null,
+        required: !options.automatic,
+        approved: Boolean(options.automatic),
+        approvedAt: options.automatic ? new Date().toISOString() : null,
+        approvedBy: options.automatic ? 'SYSTEM' : null,
       },
     }
 
@@ -323,9 +357,11 @@ export class AutomationService {
         role: vacancy.title,
         location: vacancy.location || 'Não informada',
         mode: vacancy.workModel || 'Presencial',
-        status: 'Aguardando revisão',
+        status: options.automatic ? 'Aprovada' : 'Aguardando revisão',
         jobUrl: vacancy.jobUrl,
-        notes: 'Candidatura de demonstração preparada. Nenhum site real foi acessado.',
+        notes: options.automatic
+          ? 'Candidatura preparada automaticamente pela Central IA.'
+          : 'Candidatura de demonstração preparada. Nenhum site real foi acessado.',
         preparation: asInputJson(preparation),
         platform: vacancy.platform,
         scoreSnapshot: vacancy.compatibilityScore,
@@ -334,7 +370,7 @@ export class AutomationService {
     })
     await this.prisma.jobVacancy.update({
       where: { id: vacancy.id },
-      data: { status: 'AWAITING_REVIEW' },
+      data: { status: options.automatic ? 'APPLYING' : 'AWAITING_REVIEW' },
     })
     await this.auditService.record({
       userId,
@@ -342,17 +378,136 @@ export class AutomationService {
       entityType: 'APPLICATION',
       entityId: application.id,
       platform: this.adapter.platformName,
-      status: 'AWAITING_REVIEW',
+      status: options.automatic ? 'AUTOMATIC' : 'AWAITING_REVIEW',
       summary: `Candidatura de demonstração preparada para ${vacancy.title}.`,
       metadata: {
         vacancyId: vacancy.id,
         resumeSelected: true,
         questionCount: draft.questions.length,
         manualActionRequired: draft.manualActionReasons.length > 0,
-        humanReviewRequired: true,
+        humanReviewRequired: !options.automatic,
       },
     })
     return application
+  }
+
+  async processVacancyAutomatically(userId: string, vacancyId: string) {
+    let applicationId: string | null = null
+    try {
+      const application = await this.prepareApplication(userId, vacancyId, { automatic: true })
+      applicationId = application.id
+      const submitted = await this.submitApprovedApplication(userId, application.id)
+      return { status: 'SUBMITTED_AUTOMATICALLY' as const, application: submitted }
+    } catch (error) {
+      const controlled = this.normalizeAutomaticError(error)
+      if (applicationId) {
+        await this.prisma.application.deleteMany({
+          where: { id: applicationId, userId, status: { not: 'SUBMITTED_AUTOMATICALLY' } },
+        })
+      }
+      const vacancy = await this.prisma.jobVacancy.findFirst({
+        where: { id: vacancyId, userId },
+      })
+      if (vacancy) {
+        await this.prisma.$transaction([
+          this.prisma.jobVacancy.update({
+            where: { id: vacancy.id },
+            data: { status: 'PENDING_ACTION' },
+          }),
+          this.prisma.automationAttempt.create({
+            data: {
+              userId,
+              vacancyId: vacancy.id,
+              platform: vacancy.platform ?? 'EXTERNAL',
+              stage: 'MANUAL_REQUIRED',
+              status: 'ACTION_REQUIRED',
+              errorCode: controlled.code,
+              errorMessage: controlled.message.slice(0, 500),
+              actionRequired: controlled.actionRequired?.slice(0, 500),
+              jobUrl: vacancy.jobUrl,
+            },
+          }),
+        ])
+      }
+      return {
+        status: 'PENDING_ACTION' as const,
+        errorCode: controlled.code,
+        error: controlled.message,
+        actionRequired: controlled.actionRequired ?? 'Abra a vaga e conclua a candidatura manualmente.',
+      }
+    }
+  }
+
+  retryVacancy(userId: string, vacancyId: string) {
+    return this.processVacancyAutomatically(userId, vacancyId)
+  }
+
+  async getCentralOverview(userId: string) {
+    const [processing, pending, attempts] = await Promise.all([
+      this.prisma.jobVacancy.findMany({
+        where: { userId, status: { in: ['PROCESSING', 'ANALYZING', 'APPLYING'] } },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      this.prisma.jobVacancy.findMany({
+        where: { userId, status: { in: ['PENDING_ACTION', 'MANUAL_ACTION_REQUIRED', 'ERROR'] } },
+        include: {
+          automationAttempts: { orderBy: { createdAt: 'desc' }, take: 1 },
+        },
+        orderBy: { updatedAt: 'desc' },
+      }),
+      this.prisma.automationAttempt.findMany({
+        where: { userId, stage: { in: ['SUBMITTED', 'MANUAL_REQUIRED', 'FAILED'] } },
+        include: {
+          vacancy: { select: { title: true, company: true, compatibilityScore: true } },
+          application: { select: { status: true, selectedResumeName: true, submittedAt: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 15,
+      }),
+    ])
+    return {
+      processing,
+      pending: pending.map(({ automationAttempts, ...vacancy }) => ({
+        ...vacancy,
+        lastAttempt: automationAttempts[0] ?? null,
+      })),
+      history: attempts,
+    }
+  }
+
+  private normalizeAutomaticError(error: unknown) {
+    if (error instanceof AutomationOperationError) {
+      if (error.code === 'PLATFORM_NOT_CONNECTED') {
+        return new AutomationOperationError(
+          'LOGIN_REQUIRED',
+          error.message,
+          error.status,
+          error.actionRequired,
+        )
+      }
+      return error
+    }
+    if (error instanceof AutomationError) {
+      const mapping: Partial<Record<AutomationErrorCode, import('./automation-errors.js').AutomationErrorCode>> = {
+        AUTOMATION_PLATFORM_UNSUPPORTED: 'FORM_NOT_SUPPORTED',
+        AUTOMATION_SCORE_TOO_LOW: 'PLATFORM_RESTRICTED',
+        AUTOMATION_RESUME_REQUIRED: 'RESUME_UPLOAD_FAILED',
+      }
+      return new AutomationOperationError(
+        mapping[error.code] ?? 'TEMPORARY_FAILURE',
+        error.message,
+        error.status,
+        error.code === 'AUTOMATION_SCORE_TOO_LOW'
+          ? 'Revise o score mínimo ou candidate-se manualmente.'
+          : undefined,
+      )
+    }
+    return new AutomationOperationError(
+      'TEMPORARY_FAILURE',
+      'A tentativa automática falhou temporariamente.',
+      503,
+      'Tente novamente em alguns instantes.',
+    )
   }
 
   listReviews(userId: string) {
@@ -510,8 +665,9 @@ export class AutomationService {
         409,
       )
     }
-    const platform = normalizePlatform(preparation.draft.platform)
-    if (!platform) {
+    const connectedPlatform = normalizePlatform(preparation.draft.platform)
+    const publicPlatforms = ['GREENHOUSE', 'LEVER', 'WORKDAY', 'EXTERNAL']
+    if (!connectedPlatform && !publicPlatforms.includes(preparation.draft.platform)) {
       throw new AutomationOperationError(
         'FORM_NOT_SUPPORTED',
         'Esta plataforma ainda não possui candidatura assistida.',
@@ -530,10 +686,15 @@ export class AutomationService {
       )
     }
 
+    const platform = connectedPlatform ?? preparation.draft.platform
     await this.recordStage(userId, applicationId, application.vacancyId, platform, 'STARTING')
     await this.recordStage(userId, applicationId, application.vacancyId, platform, 'OPENING_BROWSER')
-    await this.platformSessionService.validateSession(userId, platform)
-    const authenticated = await this.platformSessionService.getAuthenticatedContext(userId, platform)
+    if (connectedPlatform) {
+      await this.platformSessionService.validateSession(userId, connectedPlatform)
+    }
+    const authenticated = connectedPlatform
+      ? await this.platformSessionService.getAuthenticatedContext(userId, connectedPlatform)
+      : await this.platformSessionService.getPublicContext()
     try {
       const confirmation = await this.applicationRunner.run({
         page: authenticated.page,

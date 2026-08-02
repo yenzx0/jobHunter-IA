@@ -16,6 +16,7 @@ export const connectionStatuses = [
   'AUTHENTICATED',
   'SAVING_SESSION',
   'CONNECTED',
+  'ACTION_REQUIRED',
   'TIMEOUT',
   'CANCELLED',
   'FAILED',
@@ -32,7 +33,7 @@ export type SafeConnectionState = {
   updatedAt: string
 }
 
-type AuthenticatedContext = {
+export type AuthenticatedContext = {
   browser: Browser
   context: BrowserContext
   page: Page
@@ -40,6 +41,15 @@ type AuthenticatedContext = {
 
 function prismaBytes(value: Buffer): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(value)
+}
+
+async function launchBrowser(headless: boolean) {
+  try {
+    // O Chrome estável evita páginas de login que não aceitam o Chrome for Testing.
+    return await chromium.launch({ channel: 'chrome', headless })
+  } catch {
+    return chromium.launch({ headless })
+  }
 }
 
 export class PlatformSessionService {
@@ -69,7 +79,7 @@ export class PlatformSessionService {
     const duplicate = [...this.connections.values()].find((connection) =>
       connection.platform === platform
       && this.connectionOwners.get(connection.connectionId) === userId
-      && !['CONNECTED', 'TIMEOUT', 'CANCELLED', 'FAILED'].includes(connection.status),
+      && !['CONNECTED', 'ACTION_REQUIRED', 'TIMEOUT', 'CANCELLED', 'FAILED'].includes(connection.status),
     )
     if (duplicate) {
       throw new AutomationOperationError(
@@ -148,7 +158,7 @@ export class PlatformSessionService {
     const storageState = JSON.parse(decrypted) as Awaited<ReturnType<BrowserContext['storageState']>>
     let browser: Browser
     try {
-      browser = await chromium.launch({ headless: true })
+      browser = await launchBrowser(true)
     } catch {
       throw new AutomationOperationError(
         'PLAYWRIGHT_BROWSER_NOT_INSTALLED',
@@ -158,6 +168,23 @@ export class PlatformSessionService {
       )
     }
     const context = await browser.newContext({ storageState })
+    const page = await context.newPage()
+    return { browser, context, page }
+  }
+
+  async getPublicContext(): Promise<AuthenticatedContext> {
+    let browser: Browser
+    try {
+      browser = await launchBrowser(true)
+    } catch {
+      throw new AutomationOperationError(
+        'PLAYWRIGHT_BROWSER_NOT_INSTALLED',
+        'O Chromium do Playwright não está instalado.',
+        503,
+        'Execute npx playwright install chromium dentro da pasta backend.',
+      )
+    }
+    const context = await browser.newContext()
     const page = await context.newPage()
     return { browser, context, page }
   }
@@ -248,11 +275,26 @@ export class PlatformSessionService {
     const config = getPlatformConfig(platform)
     let browser: Browser | null = null
     try {
-      browser = await chromium.launch({ headless: false })
+      browser = await launchBrowser(false)
       this.updateConnection(connectionId, 'BROWSER_OPENED', 'A janela de login foi aberta.')
       const context = await browser.newContext()
-      const page = await context.newPage()
-      await page.goto(config.loginUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 })
+      let page = await context.newPage()
+      const response = await page.goto(config.loginUrl, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30_000,
+      })
+      if (response && response.status() >= 400) {
+        const status = response.status()
+        throw new AutomationOperationError(
+          status === 401 || status === 403 ? 'PLATFORM_RESTRICTED' : 'TEMPORARY_FAILURE',
+          status === 404
+            ? 'A plataforma alterou o endereço de login. A conexão foi interrompida para evitar uma sessão inválida.'
+            : `A plataforma recusou a abertura do login (HTTP ${status}). Tente novamente ou faça a candidatura manualmente.`,
+          status === 401 || status === 403 ? 409 : 503,
+          'Abra a plataforma diretamente no Chrome e conclua a ação manualmente.',
+        )
+      }
+      page = await this.prepareLoginPage(page, platform)
       this.updateConnection(
         connectionId,
         'WAITING_FOR_LOGIN',
@@ -261,6 +303,40 @@ export class PlatformSessionService {
 
       const deadline = Date.now() + this.connectionTimeoutMs
       while (Date.now() < deadline) {
+        const currentUrl = page.url().toLowerCase()
+        if (platform === 'GLASSDOOR') {
+          const blockedByGlassdoor = await page.getByText('Humans only', { exact: true })
+            .isVisible()
+            .catch(() => false)
+          if (blockedByGlassdoor) {
+            this.updateConnection(
+              connectionId,
+              'ACTION_REQUIRED',
+              'O Glassdoor bloqueou o navegador automatizado antes do login. A plataforma não permite conectar esta sessão pelo Playwright.',
+            )
+            await this.recordSessionEvent(
+              userId,
+              platform,
+              'PLATFORM_RESTRICTED',
+              'ACTION_REQUIRED',
+            )
+            return
+          }
+        }
+        if (currentUrl.includes('accounts.google.com') && currentUrl.includes('/signin/rejected')) {
+          this.updateConnection(
+            connectionId,
+            'ACTION_REQUIRED',
+            'O Google bloqueou o login nesta janela automatizada. Volte à plataforma e entre com e-mail e senha próprios, ou conclua a candidatura manualmente no seu Chrome comum.',
+          )
+          await this.recordSessionEvent(
+            userId,
+            platform,
+            'EXTERNAL_IDENTITY_PROVIDER_REJECTED',
+            'ACTION_REQUIRED',
+          )
+          return
+        }
         if (await this.isAuthenticated(page, platform)) {
           this.updateConnection(connectionId, 'AUTHENTICATED', 'Login confirmado.')
           const storageState = await context.storageState()
@@ -274,7 +350,13 @@ export class PlatformSessionService {
           }
           await this.prisma.platformSession.upsert({
             where: { userId_platform: { userId, platform } },
-            create: { userId, platform, ...encryptedData, status: 'CONNECTED' },
+            create: {
+              userId,
+              platform,
+              ...encryptedData,
+              status: 'CONNECTED',
+              lastValidatedAt: new Date(),
+            },
             update: {
               ...encryptedData,
               status: 'CONNECTED',
@@ -292,6 +374,22 @@ export class PlatformSessionService {
       this.updateConnection(connectionId, 'TIMEOUT', 'O tempo para concluir o login terminou.')
       await this.recordSessionEvent(userId, platform, 'SESSION_CONNECTION_TIMEOUT', 'FAILED')
     } catch (error) {
+      if (error instanceof AutomationOperationError && error.code === 'PLATFORM_RESTRICTED') {
+        this.updateConnection(connectionId, 'ACTION_REQUIRED', error.message)
+        await this.recordSessionEvent(userId, platform, 'PLATFORM_RESTRICTED', 'ACTION_REQUIRED')
+        return
+      }
+      const browserWasClosed = error instanceof Error
+        && /target page, context or browser has been closed|browser has been closed/i.test(error.message)
+      if (browserWasClosed) {
+        this.updateConnection(
+          connectionId,
+          'CANCELLED',
+          'A janela foi fechada antes de o login ser concluído.',
+        )
+        await this.recordSessionEvent(userId, platform, 'SESSION_CONNECTION_CANCELLED', 'CANCELLED')
+        return
+      }
       const message = error instanceof Error && /executable doesn't exist|browserType\.launch/i.test(error.message)
         ? 'O Chromium do Playwright não está instalado. Execute npx playwright install chromium.'
         : safeAutomationErrorMessage(error)
@@ -305,6 +403,29 @@ export class PlatformSessionService {
   private async isAuthenticated(page: Page, platform: SupportedPlatform) {
     const config = getPlatformConfig(platform)
     const url = page.url().toLowerCase()
+    let parsedUrl: URL | null = null
+    try {
+      parsedUrl = new URL(page.url())
+    } catch {
+      parsedUrl = null
+    }
+
+    if (platform === 'GUPY' && parsedUrl && ['gestao.gupy.io', 'login.gupy.io'].includes(parsedUrl.hostname)) {
+      const path = parsedUrl.pathname.toLowerCase()
+      if (path.startsWith('/candidates') && !path.includes('/signin') && !path.includes('/signup')) {
+        return true
+      }
+    }
+    if (platform === 'VAGAS_COM' && parsedUrl?.hostname.endsWith('vagas.com.br')) {
+      const path = parsedUrl.pathname.toLowerCase()
+      if (!path.startsWith('/login-candidatos') && !path.includes('/recuperar-acesso')) {
+        return true
+      }
+    }
+    if (platform === 'TOTVS' && parsedUrl?.hostname === 'centraldocandidato.totvs.app') {
+      const path = parsedUrl.pathname.toLowerCase()
+      if (path.includes('/main/')) return true
+    }
     const matchesUrl = config.authenticatedUrlFragments.some((fragment) =>
       url.includes(fragment.toLowerCase()),
     )
@@ -313,6 +434,32 @@ export class PlatformSessionService {
       cookies.some((cookie) => cookie.name === name && Boolean(cookie.value)),
     )
     return matchesUrl || hasCookie
+  }
+
+  private async prepareLoginPage(page: Page, platform: SupportedPlatform): Promise<Page> {
+    if (platform !== 'TOTVS') return page
+
+    await page.waitForTimeout(1_500)
+    const entryPoints = [
+      page.getByRole('button', { name: /buscar seu novo trampo|entrar|acessar|login|área do candidato/i }),
+      page.getByRole('link', { name: /buscar seu novo trampo|entrar|acessar|login|área do candidato/i }),
+      page.getByText(/buscar seu novo trampo|entrar como candidato|acessar portal do candidato/i, { exact: false }),
+    ]
+
+    for (const entryPoint of entryPoints) {
+      const candidate = entryPoint.first()
+      if (await candidate.isVisible().catch(() => false)) {
+        const openedPage = page.context().waitForEvent('page', { timeout: 3_000 })
+          .catch(() => null)
+        await candidate.click().catch(() => undefined)
+        const popup = await openedPage
+        const activePage = popup ?? page
+        await activePage.waitForLoadState('domcontentloaded', { timeout: 10_000 })
+          .catch(() => undefined)
+        return activePage
+      }
+    }
+    return page
   }
 
   private getCipher() {

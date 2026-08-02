@@ -4,6 +4,15 @@ export type AuthUser = {
   name: string
   birthDate: Date | null
   passwordHash: string
+  cpf: string | null
+  rg: string | null
+  phone: string | null
+  postalCode: string | null
+  address: string | null
+  addressNumber: string | null
+  neighborhood: string | null
+  state: string | null
+  country: string | null
   desiredRole: string | null
   city: string | null
   bio: string | null
@@ -21,7 +30,17 @@ export type UpdateUserInput = Pick<AuthUser, 'name' | 'birthDate'> &
   Partial<
     Pick<
       AuthUser,
+      | 'email'
       | 'desiredRole'
+      | 'cpf'
+      | 'rg'
+      | 'phone'
+      | 'postalCode'
+      | 'address'
+      | 'addressNumber'
+      | 'neighborhood'
+      | 'state'
+      | 'country'
       | 'city'
       | 'bio'
       | 'skills'

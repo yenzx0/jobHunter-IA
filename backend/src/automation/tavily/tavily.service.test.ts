@@ -1,7 +1,38 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AutomationOperationError } from '../automation-errors.js'
-import { TavilyService } from './tavily.service.js'
+import { isLikelyIndividualJobResult, TavilyService } from './tavily.service.js'
+
+test('rejects job search pages and keeps individual vacancies', () => {
+  assert.equal(isLikelyIndividualJobResult(
+    'https://br.linkedin.com/jobs/desenvolvedor-front-end-junior-vagas',
+    '447 vagas de Desenvolvedor Front End Junior em: Brasil',
+  ), false)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://pt.indeed.com/q-junior-front-end-developer-ofertas.html',
+    '200+ Ofertas (Junior Front End Developer)',
+  ), false)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://glassdoor.com.br/Vaga/desenvolvedor-front-end-vagas-SRCH_KO0,30.htm',
+    '41 vagas de Desenvolvedor Front End',
+  ), false)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://jobs.recrutei.com.br/devellop-labs/vacancy/12698-desenvolvedor-front-end',
+    'Desenvolvedor Front end Júnior',
+  ), true)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://www.linkedin.com/jobs/view/123456',
+    'Desenvolvedor Front-end | Empresa Exemplo',
+  ), true)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://play.google.com/store/apps/details?id=br.gov.fazenda.receita.eprocesso',
+    'e-Processo | Apps on Google Play',
+  ), false)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://empresa.example/careers/desenvolvedor-front-end-junior',
+    'Desenvolvedor Front-end Júnior | Empresa Exemplo',
+  ), true)
+})
 
 test('normalizes Tavily results without exposing the API key', async () => {
   let receivedAuthorization = ''

@@ -1,0 +1,10 @@
+-- AlterTable
+ALTER TABLE `user` ADD COLUMN `address` VARCHAR(255) NULL,
+    ADD COLUMN `addressNumber` VARCHAR(20) NULL,
+    ADD COLUMN `country` VARCHAR(80) NULL DEFAULT 'Brasil',
+    ADD COLUMN `cpf` VARCHAR(14) NULL,
+    ADD COLUMN `neighborhood` VARCHAR(120) NULL,
+    ADD COLUMN `phone` VARCHAR(30) NULL,
+    ADD COLUMN `postalCode` VARCHAR(12) NULL,
+    ADD COLUMN `rg` VARCHAR(30) NULL,
+    ADD COLUMN `state` VARCHAR(80) NULL;

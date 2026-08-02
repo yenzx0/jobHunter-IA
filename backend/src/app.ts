@@ -31,6 +31,7 @@ import { createJobDiscoveryRouter } from './automation/job-discovery.routes.js'
 import type { JobDiscoveryService } from './automation/job-discovery.service.js'
 
 type AppOptions = {
+  singleUserId?: string
   authService?: AuthService
   jwtSecret?: string
   applicationRepository?: ApplicationRepository
@@ -59,6 +60,13 @@ export function createApp(options: AppOptions = {}) {
   )
   app.use(express.json({ limit: '1mb' }))
 
+  if (options.singleUserId) {
+    app.use((request, _response, next) => {
+      request.userId = options.singleUserId
+      next()
+    })
+  }
+
   app.get('/api/health', (_request, response) => {
     response.status(200).json({
       status: 'ok',
@@ -77,7 +85,10 @@ export function createApp(options: AppOptions = {}) {
     ),
   )
   if (options.authService && options.jwtSecret) {
-    app.use('/api/auth', createAuthRouter(options.authService, options.jwtSecret))
+    app.use(
+      '/api/auth',
+      createAuthRouter(options.authService, options.jwtSecret, Boolean(options.singleUserId)),
+    )
   }
   if (options.analysisService && options.jwtSecret) {
     app.use('/api/analyses', createAnalysisRouter(options.analysisService, options.jwtSecret))

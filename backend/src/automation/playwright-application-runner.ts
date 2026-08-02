@@ -81,6 +81,14 @@ export class PlaywrightApplicationRunner {
     await this.detectProtection(page)
     const form = page.locator('form').first()
     if (!(await form.isVisible().catch(() => false))) {
+      if (await visibleCount(page, 'input[type="password"], form[action*="login" i], a[href*="login" i]')) {
+        throw new AutomationOperationError(
+          'LOGIN_REQUIRED',
+          'A plataforma exige login antes de abrir o formulário.',
+          409,
+          'Conecte a plataforma no Perfil ou faça a candidatura manualmente.',
+        )
+      }
       throw new AutomationOperationError(
         'FORM_NOT_SUPPORTED',
         'O formulário desta vaga ainda não é suportado.',
@@ -92,6 +100,33 @@ export class PlaywrightApplicationRunner {
     await onStage('FILLING_FIELDS')
     await fillFirst(page, 'input[name*="name" i], input[autocomplete="name"]', draft.candidateName)
     await fillFirst(page, 'input[type="email"], input[name*="email" i]', draft.candidateEmail)
+    if (draft.candidatePhone) {
+      await fillFirst(page, 'input[type="tel"], input[name*="phone" i], input[name*="telefone" i], input[name*="celular" i]', draft.candidatePhone)
+    }
+    if (draft.candidateCpf) {
+      await fillFirst(page, 'input[name*="cpf" i], input[autocomplete="off"][placeholder*="CPF" i]', draft.candidateCpf)
+    }
+    if (draft.candidateRg) {
+      await fillFirst(page, 'input[name="rg" i], input[name*="identity" i], input[placeholder*="RG" i]', draft.candidateRg)
+    }
+    if (draft.candidatePostalCode) {
+      await fillFirst(page, 'input[autocomplete="postal-code"], input[name*="postal" i], input[name*="cep" i]', draft.candidatePostalCode)
+    }
+    if (draft.candidateAddress) {
+      await fillFirst(page, 'input[autocomplete="street-address"], input[name*="address" i], input[name*="endereco" i]', draft.candidateAddress)
+    }
+    if (draft.candidateAddressNumber) {
+      await fillFirst(page, 'input[name*="addressNumber" i], input[name*="numero" i]', draft.candidateAddressNumber)
+    }
+    if (draft.candidateNeighborhood) {
+      await fillFirst(page, 'input[name*="neighborhood" i], input[name*="bairro" i]', draft.candidateNeighborhood)
+    }
+    if (draft.candidateState) {
+      await fillFirst(page, 'input[autocomplete="address-level1"], input[name*="state" i], input[name*="estado" i]', draft.candidateState)
+    }
+    if (draft.candidateCountry) {
+      await fillFirst(page, 'input[autocomplete="country-name"], input[name*="country" i], input[name*="pais" i]', draft.candidateCountry)
+    }
     await fillFirst(
       page,
       'textarea[name*="message" i], textarea[name*="cover" i], textarea',
@@ -204,6 +239,14 @@ export class PlaywrightApplicationRunner {
   }
 
   private async detectProtection(page: Page) {
+    if (await visibleCount(page, 'text=/access denied|unusual traffic|automated requests|acesso bloqueado/i')) {
+      throw new AutomationOperationError(
+        'PLATFORM_RESTRICTED',
+        'A plataforma restringiu o acesso automatizado.',
+        409,
+        'Abra a vaga e conclua a candidatura manualmente.',
+      )
+    }
     if (await visibleCount(page, 'iframe[src*="captcha" i], [class*="captcha" i], [id*="captcha" i]')) {
       throw new AutomationOperationError(
         'CAPTCHA_REQUIRED',

@@ -9,6 +9,15 @@ function publicUser(user: AuthUser) {
     email: user.email,
     name: user.name,
     birthDate: user.birthDate,
+    cpf: user.cpf,
+    rg: user.rg,
+    phone: user.phone,
+    postalCode: user.postalCode,
+    address: user.address,
+    addressNumber: user.addressNumber,
+    neighborhood: user.neighborhood,
+    state: user.state,
+    country: user.country,
     desiredRole: user.desiredRole,
     city: user.city,
     bio: user.bio,
@@ -77,7 +86,17 @@ export class AuthService {
     userId: string,
     input: {
       name: string
+      email?: string
       birthDate: Date
+      cpf?: string | null
+      rg?: string | null
+      phone?: string | null
+      postalCode?: string | null
+      address?: string | null
+      addressNumber?: string | null
+      neighborhood?: string | null
+      state?: string | null
+      country?: string | null
       desiredRole?: string | null
       city?: string | null
       bio?: string | null

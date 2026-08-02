@@ -8,6 +8,15 @@ export type AuthUser = {
   name: string
   email: string
   birthDate: string | null
+  cpf: string | null
+  rg: string | null
+  phone: string | null
+  postalCode: string | null
+  address: string | null
+  addressNumber: string | null
+  neighborhood: string | null
+  state: string | null
+  country: string | null
   desiredRole: string | null
   city: string | null
   bio: string | null
@@ -190,6 +199,15 @@ export type AssistedApplicationDraft = {
   company: string
   candidateName: string
   candidateEmail: string
+  candidateCpf?: string | null
+  candidateRg?: string | null
+  candidatePhone?: string | null
+  candidatePostalCode?: string | null
+  candidateAddress?: string | null
+  candidateAddressNumber?: string | null
+  candidateNeighborhood?: string | null
+  candidateState?: string | null
+  candidateCountry?: string | null
   resumeId: string
   resumeName: string
   applicationMessage: string
@@ -243,12 +261,48 @@ export type LocalJobSearchResult = {
 
 export type JobDiscoveryResult = {
   source: 'TAVILY'
-  vacancies: JobVacancy[]
+  vacancies: Array<JobVacancy & {
+    automationOutcome: null | {
+      status: 'SUBMITTED_AUTOMATICALLY' | 'PENDING_ACTION'
+      errorCode?: string
+      error?: string
+      actionRequired?: string
+    }
+  }>
   skippedDismissed: number
+  summary: {
+    found: number
+    analyzed: number
+    submitted: number
+    pending: number
+    skippedDismissed: number
+  }
+}
+
+export type AutomationAttempt = {
+  id: string
+  platform: string
+  stage: string
+  status: string
+  errorCode: string | null
+  errorMessage: string | null
+  actionRequired: string | null
+  jobUrl: string | null
+  createdAt: string
+  vacancy?: { title: string; company: string; compatibilityScore: number | null } | null
+  application?: { status: string; selectedResumeName: string | null; submittedAt: string | null } | null
+}
+
+export type PendingVacancy = JobVacancy & { lastAttempt: AutomationAttempt | null }
+
+export type AiCentralOverview = {
+  processing: JobVacancy[]
+  pending: PendingVacancy[]
+  history: AutomationAttempt[]
 }
 
 export type PlatformSession = {
-  platform: 'LINKEDIN' | 'GUPY' | 'INDEED' | 'VAGAS_COM' | 'CATHO' | 'INFOJOBS'
+  platform: 'LINKEDIN' | 'GUPY' | 'INDEED' | 'VAGAS_COM' | 'CATHO' | 'INFOJOBS' | 'GLASSDOOR' | 'TOTVS'
   status: string
   connectedAt: string
   lastValidatedAt: string | null
@@ -259,7 +313,7 @@ export type PlatformSession = {
 export type PlatformConnection = {
   connectionId: string
   platform: PlatformSession['platform']
-  status: 'STARTING' | 'BROWSER_OPENED' | 'WAITING_FOR_LOGIN' | 'AUTHENTICATED' | 'SAVING_SESSION' | 'CONNECTED' | 'TIMEOUT' | 'CANCELLED' | 'FAILED'
+  status: 'STARTING' | 'BROWSER_OPENED' | 'WAITING_FOR_LOGIN' | 'AUTHENTICATED' | 'SAVING_SESSION' | 'CONNECTED' | 'ACTION_REQUIRED' | 'TIMEOUT' | 'CANCELLED' | 'FAILED'
   message: string
   startedAt: string
   updatedAt: string
@@ -397,7 +451,17 @@ export async function getCurrentUser() {
 
 export async function updateCurrentUser(input: {
   name: string
+  email: string
   birthDate: string
+  cpf: string
+  rg: string
+  phone: string
+  postalCode: string
+  address: string
+  addressNumber: string
+  neighborhood: string
+  state: string
+  country: string
   desiredRole: string
   city: string
   bio: string
@@ -773,6 +837,20 @@ export async function discoverJobs(input: {
   const response = await request<ApiEnvelope<JobDiscoveryResult>>(
     '/automation/search',
     { method: 'POST', body: JSON.stringify(input) },
+    true,
+  )
+  return response.data
+}
+
+export async function getAiCentralOverview() {
+  const response = await request<ApiEnvelope<AiCentralOverview>>('/automation/central', {}, true)
+  return response.data
+}
+
+export async function retryAutomaticApplication(vacancyId: string) {
+  const response = await request<ApiEnvelope<unknown>>(
+    `/automation/vacancies/${vacancyId}/retry`,
+    { method: 'POST' },
     true,
   )
   return response.data
