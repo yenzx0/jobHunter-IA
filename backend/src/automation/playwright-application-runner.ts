@@ -26,7 +26,7 @@ export type SubmissionConfirmation = {
   confirmed: true
   confirmationUrl: string
   externalApplicationId: string | null
-  evidence: 'SUCCESS_MESSAGE' | 'CONFIRMATION_URL' | 'EXTERNAL_ID'
+  evidence: 'SUCCESS_MESSAGE' | 'CONFIRMATION_URL' | 'EXTERNAL_ID' | 'ALREADY_APPLIED'
 }
 
 type RunInput = {
@@ -70,7 +70,14 @@ async function clickFirstVisible(page: Page, selectors: string | string[]): Prom
         const popupPromise = opensNewTab
           ? page.context().waitForEvent('page', { timeout: 10_000 }).catch(() => null)
           : Promise.resolve(null)
-        await candidate.click()
+        try {
+          await candidate.click({ timeout: 5_000 })
+        } catch {
+          // O modal promocional do InfoJobs pode reaparecer entre a leitura e
+          // o clique. O elemento de candidatura já foi identificado e está
+          // visível; o clique forçado evita somente essa sobreposição.
+          await candidate.click({ force: true, timeout: 5_000 })
+        }
         return await popupPromise ?? page
       }
     }
@@ -115,16 +122,45 @@ export class PlaywrightApplicationRunner {
     await this.acceptCookieConsent(page)
     await this.detectProtection(page)
 
+    // No InfoJobs, o fluxo de candidatura é renderizado dentro da pesquisa de
+    // vagas. Abrir apenas a URL pública pode mostrar o formulário de busca em
+    // vez da ação de candidatura. Reproduzimos o caminho oficial do candidato.
+    if (draft.platform === 'INFOJOBS') {
+      await this.openInfoJobsSearchResult(page, draft)
+    }
+
     const applySelectors = [
       '[data-jobhunter-apply]',
-      ...(draft.platform === 'INFOJOBS' ? ['a:has-text("CANDIDATAR-ME")'] : []),
+      ...(draft.platform === 'INFOJOBS' ? [
+        'a:has-text("CANDIDATAR-ME")',
+        'button:has-text("CANDIDATAR-ME")',
+        'a:has-text("Candidatar-se")',
+        'button:has-text("Candidatar-se")',
+        'input[type="button"][value*="Candidat" i]',
+        'input[type="submit"][value*="Candidat" i]',
+        'a[aria-label*="Candidat" i]',
+        'button[aria-label*="Candidat" i]',
+        '[data-testid*="apply" i]',
+        '[data-test*="apply" i]',
+      ] : []),
       'button:has-text("Candidatar")',
       'a:has-text("Candidatar")',
+      'input[type="button"][value*="Candidatar" i]',
+      'input[type="submit"][value*="Candidatar" i]',
       'a[href*="/apply" i]',
       'a[href*="application" i]',
       'a:has-text("Apply")',
       'button:has-text("Apply")',
     ]
+    // Algumas versões do InfoJobs inserem o CTA depois do HTML inicial.
+    // Aguardamos o botão, sem confundir o formulário de busca da página com
+    // o formulário de candidatura.
+    await page.locator(applySelectors.join(', ')).first()
+      .waitFor({ state: 'visible', timeout: draft.platform === 'INFOJOBS' ? 8_000 : 2_000 })
+      .catch(() => undefined)
+    if (draft.platform === 'INFOJOBS') await this.dismissInfoJobsPremiumModal(page)
+    const existingApplication = await this.readExistingInfoJobsApplication(page)
+    if (existingApplication) return existingApplication
     const gupyApplyUrl = directGupyApplyUrl(draft)
     const applicationPage = gupyApplyUrl
       ? (await page.goto(gupyApplyUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 }), page)
@@ -549,6 +585,113 @@ export class PlaywrightApplicationRunner {
     await fillFirst(page, 'textarea[name*="message" i], textarea[name*="cover" i]', draft.applicationMessage)
   }
 
+  private async openInfoJobsSearchResult(page: Page, draft: AutomationApplicationDraft) {
+    // Mantém a navegação iniciada na Área do Candidato. Ir direto para a home
+    // pública pode remover o contexto que o InfoJobs usa para montar o painel
+    // autenticado da busca.
+    await page.goto('https://www.infojobs.com.br/Candidate/', { waitUntil: 'domcontentloaded', timeout: 45_000 })
+    await this.acceptCookieConsent(page)
+
+    const jobSearchLink = page.getByText(/achar vagas/i, { exact: false }).first()
+    if (await jobSearchLink.isVisible().catch(() => false)) {
+      await jobSearchLink.click().catch(() => undefined)
+      await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined)
+      await page.waitForTimeout(800)
+    }
+
+    const title = draft.role
+      .replace(/^vaga de emprego de\s+/i, '')
+      .replace(/\s+em\s+.+$/i, '')
+      .trim()
+    const location = /sao-paulo/i.test(draft.jobUrl)
+      ? 'São Paulo - SP'
+      : draft.candidateState || 'São Paulo - SP'
+    let filledTitle = await fillFirst(page, [
+      'input[placeholder*="Cargo" i]',
+      'input[placeholder*="palavra" i]',
+      'input[name*="keyword" i]',
+      'input[name*="cargo" i]',
+    ].join(', '), title)
+    let filledLocation = await fillFirst(page, [
+      'input[placeholder*="Cidade" i]',
+      'input[placeholder*="Onde" i]',
+      'input[name*="location" i]',
+      'input[name*="cidade" i]',
+    ].join(', '), location)
+    // A home do InfoJobs alterna os atributos internos conforme a versão, mas
+    // mantém os dois inputs visíveis na ordem exibida: “O quê?” e “Onde?”.
+    if (!filledTitle || !filledLocation) {
+      const inputs = page.locator('input:not([type="hidden"]):not([disabled])')
+      const visible: Locator[] = []
+      for (let index = 0; index < await inputs.count(); index += 1) {
+        const input = inputs.nth(index)
+        if (await input.isVisible().catch(() => false)) visible.push(input)
+      }
+      if (!filledTitle && visible[0]) {
+        await visible[0].fill(title).catch(() => undefined)
+        filledTitle = await visible[0].inputValue().then((value) => Boolean(value.trim())).catch(() => false)
+      }
+      if (!filledLocation && visible[1]) {
+        await visible[1].fill(location).catch(() => undefined)
+        filledLocation = await visible[1].inputValue().then((value) => Boolean(value.trim())).catch(() => false)
+      }
+    }
+    let searchStarted = false
+    if (filledTitle && filledLocation) {
+      const search = await clickFirstVisible(page, [
+        'button:has-text("ACHAR VAGAS")',
+        'input[type="submit"][value*="ACHAR VAGAS" i]',
+        'button:has-text("Buscar vagas")',
+      ])
+      searchStarted = Boolean(search)
+    } else {
+      // A própria página oferece a pesquisa recente do candidato. É o mesmo
+      // fluxo de busca e evita depender dos controles proprietários do header.
+      const recentSearch = page.getByText(title, { exact: false }).first()
+      if (await recentSearch.isVisible().catch(() => false)) {
+        await recentSearch.click().catch(() => undefined)
+        searchStarted = true
+      }
+    }
+    if (!searchStarted) return
+    await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined)
+    await page.waitForTimeout(1_200)
+
+    // A lista e o painel de detalhes usam o título da vaga. O primeiro texto
+    // clicável corresponde ao card da esquerda, que revela o CTA Candidatar-me.
+    const result = page.getByText(title, { exact: false }).first()
+    if (await result.isVisible().catch(() => false)) {
+      await result.click().catch(() => undefined)
+      await page.waitForTimeout(600)
+    }
+  }
+
+  private async dismissInfoJobsPremiumModal(page: Page) {
+    const modal = page.locator('#modalPremiumDestaque, modal:has-text("Destaque seu perfil")').first()
+    if (!(await modal.isVisible().catch(() => false))) return
+    const close = modal.locator([
+      'button.close',
+      '[data-dismiss="modal"]',
+      '[aria-label="Close"]',
+      '[aria-label="Fechar"]',
+      'button:has-text("Agora não")',
+      'button:has-text("Não, obrigado")',
+    ].join(', ')).first()
+    if (await close.isVisible().catch(() => false)) {
+      await close.click().catch(() => undefined)
+      await modal.waitFor({ state: 'hidden', timeout: 3_000 }).catch(() => undefined)
+    }
+    // Algumas campanhas Premium usam backdrop estático, sem controle de fechar.
+    // É uma sobreposição promocional, não uma etapa da candidatura; removemos
+    // apenas esse modal para que o CTA legítimo volte a receber o clique.
+    if (await modal.isVisible().catch(() => false)) {
+      await modal.evaluate((element) => element.remove()).catch(() => undefined)
+      await page.locator('.modal-backdrop').evaluateAll((elements) => elements.forEach((element) => element.remove()))
+        .catch(() => undefined)
+      await page.locator('body').evaluate((element) => element.classList.remove('modal-open')).catch(() => undefined)
+    }
+  }
+
   private async findApplicationForm(page: Page): Promise<Locator | null> {
     await page.locator('form').first().waitFor({ state: 'visible', timeout: 12_000 }).catch(() => undefined)
     const forms = page.locator('form')
@@ -696,6 +839,20 @@ export class PlaywrightApplicationRunner {
     const externalApplicationId = new URL(currentUrl).searchParams.get('applicationId') ?? currentUrl.match(/applications?\/([\w-]{6,})/i)?.[1] ?? null
     if (!confirmedByMessage && !confirmedByUrl && !externalApplicationId) return null
     return { confirmed: true, confirmationUrl: currentUrl, externalApplicationId, evidence: externalApplicationId ? 'EXTERNAL_ID' : confirmedByMessage ? 'SUCCESS_MESSAGE' : 'CONFIRMATION_URL' }
+  }
+
+  private async readExistingInfoJobsApplication(page: Page): Promise<SubmissionConfirmation | null> {
+    const alreadyApplied = await visibleCount(
+      page,
+      'text=/você já se candidatou (a|à) esta vaga|voce ja se candidatou (a|à) esta vaga/i',
+    )
+    if (!alreadyApplied) return null
+    return {
+      confirmed: true,
+      confirmationUrl: page.url(),
+      externalApplicationId: null,
+      evidence: 'ALREADY_APPLIED',
+    }
   }
 
   private async acceptCookieConsent(page: Page) {

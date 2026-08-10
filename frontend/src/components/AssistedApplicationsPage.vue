@@ -78,7 +78,10 @@ async function searchJobs() {
   errorMessage.value = ''
   summary.value = null
   try {
-    const result = await discoverJobs({ query: query.value.trim(), limit: 20 })
+    // A candidatura é executada no mesmo fluxo da busca. Processar 20 links
+    // deixava a tela aguardando vários timeouts de plataformas; uma vaga por
+    // vez mantém o retorno previsível e mostra o erro/pergunta imediatamente.
+    const result = await discoverJobs({ query: query.value.trim(), limit: 1 })
     summary.value = result.summary
     if (result.summary.submitted > 0) notifyApplicationsUpdated()
     await loadOverview()
