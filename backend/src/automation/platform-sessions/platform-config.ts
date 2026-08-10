@@ -59,8 +59,8 @@ const configurations: Record<SupportedPlatform, PlatformConfig> = {
   CATHO: {
     platform: 'CATHO',
     label: 'Catho',
-    loginUrl: 'https://seguro.catho.com.br/signin/entrar?b2b=true',
-    validationUrl: 'https://seguro.catho.com.br/',
+    loginUrl: 'https://seguro.catho.com.br/signin/entrar',
+    validationUrl: 'https://www.catho.com.br/area-candidato/',
     authenticatedUrlFragments: ['/area-candidato', '/perfil', '/curriculo'],
     authenticationCookieNames: [],
   },
@@ -84,7 +84,7 @@ const configurations: Record<SupportedPlatform, PlatformConfig> = {
     platform: 'TOTVS',
     label: 'TOTVS',
     loginUrl: 'https://atracaodetalentos.totvs.app/',
-    validationUrl: 'https://centraldocandidato.totvs.app/undefined/main/home',
+    validationUrl: 'https://centraldocandidato.totvs.app/main/home',
     authenticatedUrlFragments: [
       'centraldocandidato.totvs.app',
       '/main/home',

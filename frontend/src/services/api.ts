@@ -300,6 +300,7 @@ export type PendingVacancy = JobVacancy & { lastAttempt: AutomationAttempt | nul
 export type AiCentralOverview = {
   processing: JobVacancy[]
   pending: PendingVacancy[]
+  recent: JobVacancy[]
 }
 
 export type PlatformSession = {

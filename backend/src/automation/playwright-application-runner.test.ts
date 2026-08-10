@@ -5,18 +5,23 @@ import { AutomationOperationError } from './automation-errors.js'
 import { PlaywrightApplicationRunner, type AutomationStage } from './playwright-application-runner.js'
 import type { AutomationApplicationDraft } from './types.js'
 
-function fakePage(confirmed: boolean) {
+function fakePage(confirmed: boolean, unresolvedQuestions: string[] = []) {
   let currentUrl = 'https://jobs.example.test/vacancy/123'
 
   const empty = {
     count: async () => 0,
     isVisible: async () => false,
+    isEnabled: async () => true,
     first() { return this },
+    nth() { return this },
     waitFor: async () => undefined,
     fill: async () => undefined,
     click: async () => undefined,
+    textContent: async () => '',
+    getAttribute: async () => null,
+    allTextContents: async () => [],
     setInputFiles: async () => undefined,
-    evaluateAll: async () => false,
+    evaluateAll: async () => unresolvedQuestions,
     locator: () => empty,
   } as unknown as Locator
 
@@ -29,7 +34,9 @@ function fakePage(confirmed: boolean) {
 
   const submit = {
     ...empty,
+    count: async () => 1,
     isVisible: async () => true,
+    textContent: async () => 'Enviar candidatura',
     first() { return this },
     click: async () => {
       if (confirmed) currentUrl = 'https://jobs.example.test/application/success?applicationId=abc-123'
@@ -38,7 +45,9 @@ function fakePage(confirmed: boolean) {
 
   const form = {
     ...empty,
+    count: async () => 1,
     isVisible: async () => true,
+    evaluate: async () => 20,
     first() { return this },
     locator: (selector: string) => {
       if (selector === 'input[type="file"]') return upload
@@ -49,6 +58,7 @@ function fakePage(confirmed: boolean) {
 
   return {
     goto: async () => undefined,
+    waitForTimeout: async () => undefined,
     url: () => currentUrl,
     waitForURL: async () => undefined,
     locator: (selector: string) => selector === 'form' ? form : empty,
@@ -95,5 +105,20 @@ test('does not consider a click to be a confirmed submission', async () => {
     }),
     (error) => error instanceof AutomationOperationError
       && error.code === 'SUBMISSION_NOT_CONFIRMED',
+  )
+})
+
+test('returns the required field label when a question is unanswered', async () => {
+  await assert.rejects(
+    () => new PlaywrightApplicationRunner().run({
+      page: fakePage(false, ['Possui disponibilidade para viagens?']),
+      draft,
+      resume: { originalName: 'resume.pdf', data: new Uint8Array([1, 2, 3]) },
+      onStage: async () => undefined,
+    }),
+    (error) => error instanceof AutomationOperationError
+      && error.code === 'UNKNOWN_QUESTION'
+      && error.message.includes('Possui disponibilidade para viagens?')
+      && error.actionRequired?.includes('Possui disponibilidade para viagens?') === true,
   )
 })

@@ -6,6 +6,7 @@ import ApplicationForm from '@/components/ApplicationForm.vue'
 import ProfileKnowledgeCard from '@/components/ProfileKnowledgeCard.vue'
 import ResumeCard from '@/components/ResumeCard.vue'
 import PlatformConnectionsCard from '@/components/PlatformConnectionsCard.vue'
+import ApplicationAnswersPage from '@/components/ApplicationAnswersPage.vue'
 import SiteTour from '@/components/SiteTour.vue'
 import {
   calculateStoredAge,
@@ -616,6 +617,19 @@ async function loadDashboard() {
   }
 }
 
+async function refreshApplications() {
+  try {
+    const savedApplications = await listApplications()
+    applications.value = savedApplications.map(normalizeApplication)
+  } catch (error) {
+    loadError.value = apiErrorMessage(error)
+  }
+}
+
+function handleApplicationsUpdated() {
+  void refreshApplications()
+}
+
 function startSiteTour() {
   showSiteTour.value = true
 }
@@ -655,6 +669,7 @@ function toggleLocale() {
 
 document.documentElement.lang = locale.value
 window.addEventListener('jobhunter:profile-autofilled', handleProfileAutofilled)
+window.addEventListener('jobhunter:applications-updated', handleApplicationsUpdated)
 onMounted(async () => {
   await loadDashboard()
   if (!localStorage.getItem(siteTourStorageKey)) {
@@ -663,6 +678,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   window.removeEventListener('jobhunter:profile-autofilled', handleProfileAutofilled)
+  window.removeEventListener('jobhunter:applications-updated', handleApplicationsUpdated)
 })
 </script>
 
@@ -926,6 +942,16 @@ onBeforeUnmount(() => {
             <div class="application-main">
               <strong>{{ translateRole(application.role) }}</strong>
               <span>{{ application.company }}</span>
+              <a
+                v-if="activePage === 'applications' && application.jobUrl"
+                class="application-job-link"
+                :href="application.jobUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                :aria-label="tr(`Abrir vaga de ${application.role}`, `Open ${application.role} job`)"
+              >
+                <span aria-hidden="true">↗</span> {{ tr('Abrir vaga', 'Open job') }}
+              </a>
             </div>
             <div class="application-meta">
               <span>⌖ {{ application.location }}</span>
@@ -1417,6 +1443,8 @@ onBeforeUnmount(() => {
           <ProfileKnowledgeCard :locale="locale" />
 
           <PlatformConnectionsCard :locale="locale" />
+
+          <ApplicationAnswersPage :locale="locale" />
 
           <article class="content-card account-actions">
             <div>

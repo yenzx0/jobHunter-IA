@@ -16,7 +16,7 @@ const autofillMessage = ref('')
 const form = reactive({
   mode: 'MANUAL' as 'MANUAL' | 'ASSISTED' | 'AUTOMATIC',
   minimumCompatibility: 60,
-  maximumApplicationsPerDay: 10,
+  maximumApplicationsPerDay: 30,
   roles: '',
   excludedRoles: '',
   locations: '',
@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
       <p v-if="autofillMessage" class="saved-label">{{ autofillMessage }}</p>
       <p v-if="error" class="form-error">{{ error }}</p>
       <label class="form-field"><span>{{ tr('Modo desejado', 'Desired mode') }}</span><select v-model="form.mode"><option value="MANUAL">{{ tr('Manual', 'Manual') }}</option><option value="ASSISTED">{{ tr('Assistido (futuro)', 'Assisted (future)') }}</option><option value="AUTOMATIC">{{ tr('Automático (bloqueado nesta fase)', 'Automatic (blocked in this phase)') }}</option></select></label>
-      <div class="settings-columns"><label class="form-field"><span>{{ tr('Score mínimo', 'Minimum score') }}</span><input v-model.number="form.minimumCompatibility" type="number" min="0" max="100" /></label><label class="form-field"><span>{{ tr('Limite diário', 'Daily limit') }}</span><input v-model.number="form.maximumApplicationsPerDay" type="number" min="1" max="50" /></label></div>
+      <div class="settings-columns"><label class="form-field"><span>{{ tr('Score mínimo', 'Minimum score') }}</span><input v-model.number="form.minimumCompatibility" type="number" min="0" max="100" /></label><label class="form-field"><span>{{ tr('Limite diário', 'Daily limit') }}</span><input v-model.number="form.maximumApplicationsPerDay" type="number" min="1" max="30" /></label></div>
       <label class="form-field"><span>{{ tr('Cargos, separados por ponto e vírgula', 'Roles, separated by semicolons') }}</span><input v-model="form.roles" /></label>
       <label class="form-field"><span>{{ tr('Cargos excluídos', 'Excluded roles') }}</span><input v-model="form.excludedRoles" /></label>
       <label class="form-field"><span>{{ tr('Localizações', 'Locations') }}</span><input v-model="form.locations" /></label>

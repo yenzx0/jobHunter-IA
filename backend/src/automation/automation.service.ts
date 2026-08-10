@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js'
 import type { AuditService } from '../services/audit.service.js'
+import type { RagService } from '../modules/rag/rag.service.js'
 import type { JobPlatformAdapter } from './job-platform-adapter.js'
 import type {
   AutomationApplicationDraft,
@@ -95,6 +96,7 @@ export class AutomationService {
     private readonly adapter: JobPlatformAdapter,
     private readonly platformSessionService?: PlatformSessionService,
     private readonly applicationRunner?: PlaywrightApplicationRunner,
+    private readonly ragService?: RagService,
   ) {}
 
   async searchLocalJobs(userId: string, filters: AutomationJobSearchFilters) {
@@ -443,7 +445,7 @@ export class AutomationService {
   }
 
   async getCentralOverview(userId: string) {
-    const [processing, pending] = await Promise.all([
+    const [processing, pending, recent] = await Promise.all([
       this.prisma.jobVacancy.findMany({
         where: { userId, status: { in: ['PROCESSING', 'ANALYZING', 'APPLYING'] } },
         orderBy: { updatedAt: 'desc' },
@@ -455,9 +457,15 @@ export class AutomationService {
         },
         orderBy: { updatedAt: 'desc' },
       }),
+      this.prisma.jobVacancy.findMany({
+        where: { userId, status: { not: 'DISMISSED' } },
+        orderBy: { updatedAt: 'desc' },
+        take: 50,
+      }),
     ])
     return {
       processing,
+      recent,
       pending: pending.map(({ automationAttempts, ...vacancy }) => ({
         ...vacancy,
         lastAttempt: automationAttempts[0] ?? null,
@@ -584,7 +592,7 @@ export class AutomationService {
         updatedAt: { gte: startOfDay },
       },
     })
-    const dailyLimit = settings?.maximumApplicationsPerDay ?? 10
+    const dailyLimit = Math.min(settings?.maximumApplicationsPerDay ?? 30, 30)
     if (submittedToday >= dailyLimit) {
       throw new AutomationError(
         'AUTOMATION_DAILY_LIMIT',
@@ -697,6 +705,12 @@ export class AutomationService {
           platform,
           stage,
         ).then(() => undefined),
+        resolveQuestion: (question) => this.resolveApplicationQuestion(
+          userId,
+          question,
+          preparation.draft,
+          `${application.role}\n${application.company}`,
+        ),
       })
       const submittedAt = new Date()
       preparation.submission = {
@@ -740,6 +754,15 @@ export class AutomationService {
       })
       return updated
     } catch (error) {
+      if (!(error instanceof AutomationOperationError)) {
+        console.error('[automation:submission] unclassified runner failure', {
+          name: error instanceof Error ? error.name : typeof error,
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : undefined,
+          platform,
+          vacancyId: application.vacancyId,
+        })
+      }
       const controlled = error instanceof AutomationOperationError
         ? error
         : new AutomationOperationError(
@@ -769,6 +792,48 @@ export class AutomationService {
       await authenticated.context.close().catch(() => undefined)
       await authenticated.browser.close().catch(() => undefined)
     }
+  }
+
+  private async resolveApplicationQuestion(
+    userId: string,
+    question: string,
+    draft: AutomationApplicationDraft,
+    jobDescription: string,
+  ) {
+    const normalize = (value: string) => value.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+    if (this.ragService) {
+      try {
+        const result = await this.ragService.query(userId, {
+          query: `Responda à pergunta de candidatura usando apenas informação explícita confirmada. Se não houver resposta, responda exatamente NÃO ENCONTRADO. Pergunta: ${question}`,
+          jobDescription,
+          purpose: 'APPLICATION_FORM',
+          language: 'pt-BR',
+        })
+        const hasConfirmedSource = result.sources.some(({ confidence }) => confidence === 'CONFIRMED')
+        const answer = result.answer.trim()
+        const uncertain = /não encontrado|nao encontrado|informação insuficiente|evidência insuficiente|não é possível|nao e possivel|não posso confirmar|nao posso confirmar|pendente de confirmação|incerteza|sem certeza|certeza absoluta/i.test(answer)
+        const binaryPreference = /\b(aceita|aceitaria|concorda|possui|tem disponibilidade|pode viajar|viagens|horário|horario|pj|clt|salário|salario|mudança|mudanca)\b/i.test(question)
+        const decisiveBinaryAnswer = /^(sim|não|nao|yes|no)\b/i.test(answer)
+        if (hasConfirmedSource && !uncertain && (!binaryPreference || decisiveBinaryAnswer)) {
+          return answer
+        }
+      } catch {
+        // Sem contexto RAG suficiente: tenta respostas explicitamente salvas.
+      }
+    }
+    const normalizedQuestion = normalize(question)
+    const saved = draft.questions.find((candidate) => {
+      if (!candidate.answer || candidate.requiresManualReview || candidate.sensitive) return false
+      const normalizedSaved = normalize(candidate.label)
+      return normalizedSaved === normalizedQuestion
+        || normalizedSaved.includes(normalizedQuestion)
+        || normalizedQuestion.includes(normalizedSaved)
+    })
+    return saved?.answer ?? null
   }
 
   private async recordStage(

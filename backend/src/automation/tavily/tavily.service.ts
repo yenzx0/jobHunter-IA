@@ -91,7 +91,12 @@ export function isLikelyIndividualJobResult(urlValue: string, title: string) {
     return path.includes('/job-listing/') || path.includes('/partner/joblisting/')
   }
   if (host === 'portal.gupy.io' && path.startsWith('/job-search')) return false
-  if (host.endsWith('catho.com.br') && path.startsWith('/vagas/')) return false
+  // A Catho usa /vagas/... tanto para páginas de busca quanto para vagas
+  // individuais. Mantemos somente URLs que carregam um identificador numérico
+  // da vaga, em vez de descartar a plataforma inteira.
+  if (host.endsWith('catho.com.br') && path.startsWith('/vagas/')) {
+    return /\/vagas\/(?:[^/]+\/)*\d{5,}(?:\/|$)/i.test(path)
+  }
   if (host.endsWith('infojobs.com.br') && /^\/vagas-de-.*\.aspx$/i.test(path)) return false
   if (host.endsWith('ziprecruiter.com') && /^\/jobs\//i.test(path)) return false
   if (host.endsWith('programathor.com.br') && /^\/jobs-[^/]+$/i.test(path)) return false
@@ -113,6 +118,10 @@ export function isLikelyAvailableJobResult(title: string, description: string) {
   if (/\bencontre\s+\d+\s+vagas\b/i.test(text) || /\b\d+\s+vagas\s+no\s+total\b/i.test(text)) {
     return false
   }
+  // Conteúdo retornado por buscadores que corresponde à página de pesquisa
+  // ou ao bloco de vagas similares, não à vaga individual do link.
+  if (/você deve preencher pelo menos um dos campos.*buscar vagas/i.test(text)) return false
+  if ((text.match(/candidatura enviada/gi) ?? []).length >= 2) return false
   const unavailableSignals = [
     /vaga (encerrada|expirada|finalizada|preenchida|indisponível)/i,
     /processo seletivo (encerrado|finalizado)/i,
@@ -202,11 +211,15 @@ export class TavilyService {
       ? ` (${input.locations.join(' OR ')})`
       : ''
     const requestedPlatforms = input.platforms?.map((item) => item.toLowerCase()) ?? []
+    const requestedLimit = Math.min(Math.max(input.limit ?? 30, 1), 30)
+    // A Tavily frequentemente lista uma página de busca antes das páginas de
+    // vagas. Buscamos candidatos extras, eliminamos esses resultados e só então
+    // aplicamos o limite solicitado pelo usuário.
+    const candidateLimit = Math.min(Math.max(requestedLimit * 5, 10), 30)
     const domains = Object.entries(platformDomains)
       .filter(([, platform]) => !requestedPlatforms.length
         || requestedPlatforms.includes(platform.toLowerCase()))
       .map(([domain]) => domain)
-
     try {
       const response = await this.fetcher('https://api.tavily.com/search', {
         method: 'POST',
@@ -215,10 +228,13 @@ export class TavilyService {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          query: `${input.query}${locationTerms} vagas abertas emprego candidatura`,
+          // O domínio já é filtrado por include_domains. Evitamos operadores
+          // "site:" aqui porque eles tornam a busca da Tavily excessivamente
+          // restritiva e podem retornar zero vagas mesmo em plataformas conectadas.
+          query: `${input.query}${locationTerms} vaga emprego requisitos candidatura`.trim(),
           topic: 'general',
           search_depth: 'advanced',
-          max_results: Math.min(Math.max(input.limit ?? 30, 1), 30),
+          max_results: candidateLimit,
           include_raw_content: true,
           // Sem filtro explícito, a busca permanece aberta para também encontrar
           // páginas próprias de empresas além dos ATS conhecidos.
@@ -287,7 +303,7 @@ export class TavilyService {
             : null,
           dedupeKey: createHash('sha256').update(url).digest('hex'),
         }]
-      })
+      }).slice(0, requestedLimit)
     } catch (error) {
       if (error instanceof AutomationOperationError) throw error
       if (error instanceof Error && error.name === 'AbortError') {

@@ -37,7 +37,10 @@ test('does not reimport a vacancy dismissed by the same user', async () => {
     analyzeExistingVacancy: async () => { analyzed = true },
   } as unknown as AnalysisService
   const audit = { record: async () => ({}) } as unknown as AuditService
-  const service = new JobDiscoveryService(prisma, tavily, analysis, audit)
+  const gemini = { validateJobListing: async () => ({
+    isIndividualJob: true, isOpen: true, title: 'Frontend', company: 'Example', reason: 'Vaga válida.',
+  }) }
+  const service = new JobDiscoveryService(prisma, tavily, analysis, audit, gemini as never)
 
   const result = await service.searchAnalyzeAndSave('user-a', { query: 'frontend' })
   assert.equal(result.skippedDismissed, 1)
@@ -56,7 +59,10 @@ test('requires a connected platform before searching public vacancies', async ()
   } as unknown as TavilyService
   const analysis = {} as AnalysisService
   const audit = { record: async () => ({}) } as unknown as AuditService
-  const service = new JobDiscoveryService(prisma, tavily, analysis, audit)
+  const gemini = { validateJobListing: async () => ({
+    isIndividualJob: true, isOpen: true, title: 'Frontend', company: 'Example', reason: 'Vaga válida.',
+  }) }
+  const service = new JobDiscoveryService(prisma, tavily, analysis, audit, gemini as never)
 
   await assert.rejects(() => service.searchAnalyzeAndSave('user-a', { query: 'frontend' }))
   assert.equal(searched, false)

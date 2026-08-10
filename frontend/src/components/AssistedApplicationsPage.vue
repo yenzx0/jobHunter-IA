@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   ApiError,
+  createApplicationAnswer,
   discoverJobs,
   getAiCentralOverview,
   getCurrentUser,
@@ -9,29 +10,42 @@ import {
   retryAutomaticApplication,
   type AiCentralOverview,
   type JobDiscoveryResult,
+  type JobVacancy,
   type PendingVacancy,
 } from '@/services/api'
 
 const props = defineProps<{ locale: 'pt-BR' | 'en' }>()
 const tr = (pt: string, en: string) => props.locale === 'pt-BR' ? pt : en
 const query = ref('')
-const overview = ref<AiCentralOverview>({ processing: [], pending: [] })
+const overview = ref<AiCentralOverview>({ processing: [], pending: [], recent: [] })
 const summary = ref<JobDiscoveryResult['summary'] | null>(null)
 const isSearching = ref(false)
+const searchStage = ref(0)
 const activeVacancyId = ref<string | null>(null)
 const errorMessage = ref('')
+const questionAnswers = ref<Record<string, string>>({})
 let overviewTimer: number | undefined
+let stageTimer: number | undefined
+
+const searchStages = computed(() => [
+  tr('Localizando até 20 vagas nas plataformas conectadas', 'Finding up to 20 jobs on connected platforms'),
+  tr('Removendo vagas repetidas e já descartadas', 'Removing duplicate and previously dismissed jobs'),
+  tr('Analisando compatibilidade com seu perfil', 'Analyzing compatibility with your profile'),
+  tr('Preparando candidaturas em lotes de 5', 'Preparing applications in batches of 5'),
+])
 
 const counters = computed(() => ({
-  processing: overview.value.processing.length,
   pending: overview.value.pending.length,
-  submitted: summary.value?.submitted ?? 0,
 }))
 
 function readableError(error: unknown) {
   return error instanceof ApiError
     ? error.message
     : tr('Não foi possível concluir a operação.', 'Could not complete the operation.')
+}
+
+function notifyApplicationsUpdated() {
+  window.dispatchEvent(new CustomEvent('jobhunter:applications-updated'))
 }
 
 function formatDate(value: string) {
@@ -56,24 +70,31 @@ async function searchJobs() {
     return
   }
   isSearching.value = true
+  searchStage.value = 0
+  stageTimer = window.setInterval(() => {
+    searchStage.value = Math.min(searchStage.value + 1, searchStages.value.length - 1)
+  }, 3200)
   overviewTimer = window.setInterval(() => void loadOverview(), 1500)
   errorMessage.value = ''
   summary.value = null
   try {
-    const result = await discoverJobs({ query: query.value.trim(), limit: 30 })
+    const result = await discoverJobs({ query: query.value.trim(), limit: 20 })
     summary.value = result.summary
+    if (result.summary.submitted > 0) notifyApplicationsUpdated()
     await loadOverview()
   } catch (error) {
     errorMessage.value = readableError(error)
     await loadOverview()
   } finally {
     window.clearInterval(overviewTimer)
+    window.clearInterval(stageTimer)
     overviewTimer = undefined
+    stageTimer = undefined
     isSearching.value = false
   }
 }
 
-function openVacancy(vacancy: PendingVacancy) {
+function openVacancy(vacancy: JobVacancy) {
   if (vacancy.jobUrl) window.open(vacancy.jobUrl, '_blank', 'noopener,noreferrer')
 }
 
@@ -82,6 +103,7 @@ async function retry(vacancy: PendingVacancy) {
   errorMessage.value = ''
   try {
     await retryAutomaticApplication(vacancy.id)
+    notifyApplicationsUpdated()
     await loadOverview()
   } catch (error) {
     errorMessage.value = readableError(error)
@@ -94,6 +116,40 @@ function applyManually(vacancy: PendingVacancy) {
   openVacancy(vacancy)
 }
 
+function pendingQuestion(vacancy: PendingVacancy) {
+  if (vacancy.lastAttempt?.errorCode !== 'UNKNOWN_QUESTION') return null
+  const source = vacancy.lastAttempt.actionRequired || vacancy.lastAttempt.errorMessage || ''
+  return source.match(/[“"](.+?)[”"]/)?.[1] || source.replace(/^Responda:\s*/i, '').trim() || null
+}
+
+async function saveAnswerAndRetry(vacancy: PendingVacancy) {
+  const question = pendingQuestion(vacancy)
+  const answer = questionAnswers.value[vacancy.id]?.trim()
+  if (!question || !answer) return
+  activeVacancyId.value = vacancy.id
+  errorMessage.value = ''
+  try {
+    await createApplicationAnswer({
+      originalQuestion: question,
+      answerType: 'TEXT',
+      answerValue: answer,
+      category: 'JOB_APPLICATION',
+      confidence: 'CONFIRMED',
+      sensitive: false,
+      allowedAutoSubmit: true,
+      active: true,
+    })
+    delete questionAnswers.value[vacancy.id]
+    await retryAutomaticApplication(vacancy.id)
+    notifyApplicationsUpdated()
+    await loadOverview()
+  } catch (error) {
+    errorMessage.value = readableError(error)
+  } finally {
+    activeVacancyId.value = null
+  }
+}
+
 async function act(
   vacancy: PendingVacancy,
   action: 'SAVE' | 'SUBMITTED_MANUALLY' | 'DISMISS',
@@ -102,6 +158,7 @@ async function act(
   errorMessage.value = ''
   try {
     await performVacancyAction(vacancy.id, action)
+    if (action === 'SUBMITTED_MANUALLY') notifyApplicationsUpdated()
     await loadOverview()
   } catch (error) {
     errorMessage.value = readableError(error)
@@ -119,7 +176,10 @@ onMounted(async () => {
     // O painel continua utilizável mesmo se o perfil estiver temporariamente indisponível.
   }
 })
-onBeforeUnmount(() => window.clearInterval(overviewTimer))
+onBeforeUnmount(() => {
+  window.clearInterval(overviewTimer)
+  window.clearInterval(stageTimer)
+})
 </script>
 
 <template>
@@ -131,9 +191,7 @@ onBeforeUnmount(() => window.clearInterval(overviewTimer))
         <p>{{ tr('Encontre vagas e acompanhe cada tentativa em um só lugar.', 'Find jobs and follow every attempt in one place.') }}</p>
       </div>
       <div class="ai-central-counters" aria-label="Resumo atual">
-        <span><strong>{{ counters.processing }}</strong>{{ tr('processando', 'processing') }}</span>
         <span><strong>{{ counters.pending }}</strong>{{ tr('pendentes', 'pending') }}</span>
-        <span><strong>{{ counters.submitted }}</strong>{{ tr('enviadas', 'submitted') }}</span>
       </div>
     </header>
 
@@ -147,28 +205,26 @@ onBeforeUnmount(() => window.clearInterval(overviewTimer))
       </button>
     </form>
 
+    <Transition name="search-progress">
+      <section v-if="isSearching" class="job-search-progress" aria-live="polite" aria-busy="true">
+        <div class="job-search-orbit" aria-hidden="true">
+          <span></span><span></span><span></span>
+          <strong>{{ searchStage + 1 }}/{{ searchStages.length }}</strong>
+        </div>
+        <div class="job-search-progress-copy">
+          <p class="eyebrow">{{ tr('BUSCA INTELIGENTE EM ANDAMENTO', 'SMART SEARCH IN PROGRESS') }}</p>
+          <h2>{{ searchStages[searchStage] }}</h2>
+          <div class="job-search-progress-track" aria-hidden="true"><i :style="{ width: `${((searchStage + 1) / searchStages.length) * 100}%` }"></i></div>
+          <div class="job-search-stage-list">
+            <span v-for="(stage, index) in searchStages" :key="stage" :class="{ active: index === searchStage, done: index < searchStage }">
+              <i>{{ index < searchStage ? '✓' : index + 1 }}</i>{{ stage }}
+            </span>
+          </div>
+        </div>
+      </section>
+    </Transition>
+
     <p v-if="errorMessage" class="form-error" role="alert">{{ errorMessage }}</p>
-
-    <section v-if="summary" class="ai-execution-summary" aria-live="polite">
-      <strong>{{ tr('Resumo da execução', 'Execution summary') }}</strong>
-      <span>{{ summary.found }} {{ tr('localizadas', 'found') }}</span>
-      <span>{{ summary.analyzed }} {{ tr('analisadas', 'analyzed') }}</span>
-      <span>{{ summary.submitted }} {{ tr('enviadas', 'submitted') }}</span>
-      <span>{{ summary.pending }} {{ tr('pendentes', 'pending') }}</span>
-      <span>{{ summary.batches }} {{ tr('lotes de até 5', 'batches of up to 5') }}</span>
-      <span v-if="summary.skippedDismissed">{{ summary.skippedDismissed }} {{ tr('ignoradas', 'skipped') }}</span>
-    </section>
-
-    <section class="ai-central-section">
-      <div class="section-heading"><h2>{{ tr('Em processamento', 'Processing') }}</h2><span class="count-badge">{{ overview.processing.length }}</span></div>
-      <div v-if="overview.processing.length" class="ai-compact-list">
-        <article v-for="vacancy in overview.processing" :key="vacancy.id" class="ai-compact-row">
-          <div><strong>{{ vacancy.title }}</strong><span>{{ vacancy.company }} · {{ vacancy.platform }}</span></div>
-          <span class="analysis-status">{{ vacancy.status }}</span>
-        </article>
-      </div>
-      <p v-else class="empty-copy">{{ tr('Nenhuma vaga em processamento.', 'No jobs are processing.') }}</p>
-    </section>
 
     <section class="ai-central-section">
       <div class="section-heading"><h2>{{ tr('Pendentes', 'Pending') }}</h2><span class="count-badge">{{ overview.pending.length }}</span></div>
@@ -195,6 +251,17 @@ onBeforeUnmount(() => window.clearInterval(overviewTimer))
             <div><dt>{{ tr('Ação necessária', 'Required action') }}</dt><dd>{{ vacancy.lastAttempt?.actionRequired || tr('Revise a vaga manualmente.', 'Review the job manually.') }}</dd></div>
             <div><dt>{{ tr('Última tentativa', 'Last attempt') }}</dt><dd>{{ formatDate(vacancy.lastAttempt?.createdAt || vacancy.updatedAt) }}</dd></div>
           </dl>
+          <form v-if="pendingQuestion(vacancy)" class="pending-question-form" @submit.prevent="saveAnswerAndRetry(vacancy)">
+            <div>
+              <span class="eyebrow">{{ tr('PERGUNTA ENCONTRADA', 'QUESTION FOUND') }}</span>
+              <strong>{{ pendingQuestion(vacancy) }}</strong>
+              <small>{{ tr('Sua resposta será salva nas respostas frequentes e reutilizada com segurança.', 'Your answer will be saved and safely reused.') }}</small>
+            </div>
+            <textarea v-model.trim="questionAnswers[vacancy.id]" required rows="2" :placeholder="tr('Digite sua resposta...', 'Enter your answer...')"></textarea>
+            <button class="primary-button" type="submit" :disabled="activeVacancyId === vacancy.id || !questionAnswers[vacancy.id]?.trim()">
+              {{ activeVacancyId === vacancy.id ? tr('Salvando...', 'Saving...') : tr('Salvar e tentar novamente', 'Save and try again') }}
+            </button>
+          </form>
           <div class="ai-pending-actions">
             <button class="secondary-button" type="button" @click="openVacancy(vacancy)">{{ tr('Abrir vaga', 'Open job') }}</button>
             <button class="secondary-button" type="button" :disabled="Boolean(activeVacancyId)" @click="retry(vacancy)">{{ tr('Tentar novamente', 'Try again') }}</button>

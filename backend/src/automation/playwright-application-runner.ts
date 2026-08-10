@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { Page } from 'playwright'
+import type { Locator, Page } from 'playwright'
 import { AutomationOperationError } from './automation-errors.js'
 import type { AutomationApplicationDraft } from './types.js'
 
@@ -34,6 +34,7 @@ type RunInput = {
   draft: AutomationApplicationDraft
   resume: { originalName: string; data: Uint8Array }
   onStage: (stage: AutomationStage) => Promise<void>
+  resolveQuestion?: (question: string) => Promise<string | null>
 }
 
 async function visibleCount(page: Page, selectors: string) {
@@ -58,21 +59,51 @@ async function fillFirst(page: Page, selectors: string, value: string) {
   return false
 }
 
-async function clickFirstVisible(page: Page, selectors: string): Promise<Page | null> {
-  const locator = page.locator(selectors)
-  const count = await locator.count()
-  for (let index = 0; index < count; index += 1) {
-    const candidate = locator.nth(index)
-    if (await candidate.isVisible().catch(() => false)) {
-      const opensNewTab = (await candidate.getAttribute('target'))?.toLowerCase() === '_blank'
-      const popupPromise = opensNewTab
-        ? page.context().waitForEvent('page', { timeout: 10_000 }).catch(() => null)
-        : Promise.resolve(null)
-      await candidate.click()
-      return await popupPromise ?? page
+async function clickFirstVisible(page: Page, selectors: string | string[]): Promise<Page | null> {
+  for (const selector of Array.isArray(selectors) ? selectors : [selectors]) {
+    const locator = page.locator(selector)
+    const count = await locator.count()
+    for (let index = 0; index < count; index += 1) {
+      const candidate = locator.nth(index)
+      if (await candidate.isVisible().catch(() => false)) {
+        const opensNewTab = (await candidate.getAttribute('target'))?.toLowerCase() === '_blank'
+        const popupPromise = opensNewTab
+          ? page.context().waitForEvent('page', { timeout: 10_000 }).catch(() => null)
+          : Promise.resolve(null)
+        await candidate.click()
+        return await popupPromise ?? page
+      }
     }
   }
   return null
+}
+
+function directGupyApplyUrl(draft: AutomationApplicationDraft) {
+  if (draft.platform !== 'GUPY') return null
+  try {
+    const source = new URL(draft.jobUrl)
+    let jobId = source.pathname.match(/\/jobs?\/(\d+)/)?.[1] ?? null
+    if (!jobId && draft.vacancyExternalId.startsWith('eyJ')) {
+      const decoded = JSON.parse(Buffer.from(draft.vacancyExternalId, 'base64').toString('utf8')) as { jobId?: number | string }
+      if (decoded.jobId) jobId = String(decoded.jobId)
+    }
+    if (!jobId) return null
+    const target = new URL(`/candidates/jobs/${jobId}/apply`, source.origin)
+    target.searchParams.set('jobBoardSource', source.searchParams.get('jobBoardSource') || 'gupy_portal')
+    return target.toString()
+  } catch {
+    return null
+  }
+}
+
+function isAuthenticationUrl(url: string) {
+  try {
+    const parsed = new URL(url)
+    return /(^|\.)(login|accounts?)\./i.test(parsed.hostname)
+      || /\/(account\/login|login|signin)(\/|$)/i.test(parsed.pathname)
+  } catch {
+    return false
+  }
 }
 
 export class PlaywrightApplicationRunner {
@@ -81,25 +112,40 @@ export class PlaywrightApplicationRunner {
     const { draft, onStage } = input
     await onStage('OPENING_JOB')
     await page.goto(draft.jobUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+    await this.acceptCookieConsent(page)
     await this.detectProtection(page)
 
     const applySelectors = [
       '[data-jobhunter-apply]',
-      'a[href*="/register" i]',
-      'a[href*="/signup" i]',
+      ...(draft.platform === 'INFOJOBS' ? ['a:has-text("CANDIDATAR-ME")'] : []),
+      'button:has-text("Candidatar")',
+      'a:has-text("Candidatar")',
       'a[href*="/apply" i]',
       'a[href*="application" i]',
-      'a:has-text("Candidatar")',
-      'button:has-text("Candidatar")',
       'a:has-text("Apply")',
       'button:has-text("Apply")',
-    ].join(', ')
-    const applicationPage = await clickFirstVisible(page, applySelectors)
+    ]
+    const gupyApplyUrl = directGupyApplyUrl(draft)
+    const applicationPage = gupyApplyUrl
+      ? (await page.goto(gupyApplyUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 }), page)
+      : await clickFirstVisible(page, applySelectors)
     if (applicationPage) {
       page = applicationPage
       await page.waitForLoadState('domcontentloaded', { timeout: 15_000 }).catch(() => undefined)
       await page.waitForTimeout(1_000)
+      await this.acceptCookieConsent(page)
     }
+
+    if (isAuthenticationUrl(page.url())) {
+      throw new AutomationOperationError(
+        'LOGIN_REQUIRED',
+        'O InfoJobs solicitou login novamente ao iniciar a candidatura.',
+        409,
+        'Reconecte o InfoJobs no Perfil e confirme que a Área do Candidato abriu antes de fechar a janela.',
+      )
+    }
+
+    if (draft.platform.length >= 0) return this.runMultiStepForm(page, input)
 
     await onStage('READING_FORM')
     await this.detectProtection(page)
@@ -170,7 +216,7 @@ export class PlaywrightApplicationRunner {
           'UNKNOWN_QUESTION',
           `A pergunta “${question.label.slice(0, 120)}” exige revisão manual.`,
           422,
-          'Responda a pergunta manualmente antes do envio.',
+          `Responda: “${question.label.slice(0, 120)}”`,
         )
       }
       const escapedName = question.id.replaceAll('"', '\\"')
@@ -179,16 +225,28 @@ export class PlaywrightApplicationRunner {
 
     const unresolvedRequired = await form.locator(
       'input[required]:not([type="hidden"]):not([type="file"]), textarea[required], select[required]',
-    ).evaluateAll((elements) => elements.some((element) => {
+    ).evaluateAll((elements) => elements.flatMap((element) => {
       const field = element as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-      return !field.disabled && !String(field.value ?? '').trim()
+      if (field.disabled || String(field.value ?? '').trim()) return []
+      const explicitLabel = field.id
+        ? document.querySelector(`label[for="${CSS.escape(field.id)}"]`)?.textContent
+        : null
+      const wrappingLabel = field.closest('label')?.textContent
+      const label = explicitLabel
+        || field.getAttribute('aria-label')
+        || field.getAttribute('placeholder')
+        || wrappingLabel
+        || field.getAttribute('name')
+        || 'Campo obrigatório'
+      return [label.replace(/\s+/g, ' ').trim().slice(0, 180)]
     }))
-    if (unresolvedRequired) {
+    if (Array.isArray(unresolvedRequired) && unresolvedRequired.length) {
+      const question = unresolvedRequired[0]
       throw new AutomationOperationError(
         'UNKNOWN_QUESTION',
-        'O formulário possui campos obrigatórios que não puderam ser respondidos com segurança.',
+        `Pergunta pendente: “${question}”`,
         422,
-        'Revise e preencha os campos pendentes manualmente.',
+        `Responda: “${question}”`,
       )
     }
 
@@ -267,6 +325,389 @@ export class PlaywrightApplicationRunner {
       }
     } finally {
       await rm(temporaryDirectory, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  private async runMultiStepForm(page: Page, input: RunInput): Promise<SubmissionConfirmation> {
+    const { draft, onStage } = input
+    const temporaryDirectory = await mkdtemp(path.join(tmpdir(), 'jobhunter-resume-'))
+    const safeName = path.basename(input.resume.originalName).replace(/[^\w. -]/g, '_')
+    const temporaryResume = path.join(temporaryDirectory, safeName || 'curriculo.pdf')
+    await writeFile(temporaryResume, input.resume.data)
+
+    try {
+      for (let step = 0; step < 12; step += 1) {
+        await onStage(step === 0 ? 'READING_FORM' : 'FILLING_FIELDS')
+        await this.acceptCookieConsent(page)
+        await this.detectProtection(page)
+        if (isAuthenticationUrl(page.url())) {
+          throw new AutomationOperationError(
+            'LOGIN_REQUIRED',
+            'A plataforma redirecionou para a tela de login durante a candidatura.',
+            409,
+            'Reconecte a plataforma no Perfil e tente novamente.',
+          )
+        }
+        const form = await this.findApplicationForm(page)
+        console.info('[automation:runner] form-step', {
+          platform: draft.platform,
+          step: step + 1,
+          url: page.url(),
+          forms: await page.locator('form').count(),
+          fields: await page.locator('input, textarea, select').count(),
+        })
+        if (!form || !(await form.isVisible().catch(() => false))) {
+          const dynamicPanels = await page.locator('[role="dialog"], [class*="modal" i], [class*="drawer" i]').evaluateAll((elements) =>
+            elements.flatMap((element) => {
+              const html = element as HTMLElement
+              if (!html.offsetParent) return []
+              const controls = [...html.querySelectorAll('button, a, input, select, textarea')]
+                .slice(0, 20)
+                .map((control) => ({
+                  tag: control.tagName.toLowerCase(),
+                  type: control.getAttribute('type'),
+                  text: (control.textContent || control.getAttribute('value') || control.getAttribute('aria-label') || control.getAttribute('placeholder') || '')
+                    .replace(/\s+/g, ' ').trim().slice(0, 100),
+                }))
+              return [{
+                text: (html.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 500),
+                controls,
+              }]
+            }),
+          ).catch(() => [])
+          console.info('[automation:runner] dynamic application panels', {
+            platform: draft.platform,
+            panels: dynamicPanels,
+          })
+          if (await visibleCount(page, 'input[type="password"], form[action*="login" i], a[href*="login" i]')) {
+            throw new AutomationOperationError(
+              'LOGIN_REQUIRED',
+              'A plataforma solicitou login novamente antes da candidatura.',
+              409,
+              'Reconecte a plataforma no Perfil.',
+            )
+          }
+          throw new AutomationOperationError(
+            'FORM_NOT_SUPPORTED',
+            'A plataforma não exibiu o formulário de candidatura.',
+            422,
+            'Abra a vaga para revisar a etapa que não foi reconhecida.',
+          )
+        }
+        if (await visibleCount(page, 'input[type="password"], input[autocomplete="current-password"], form[action*="login" i], form[action*="signin" i]')) {
+          throw new AutomationOperationError(
+            'LOGIN_REQUIRED',
+            'A sessão da plataforma não está autenticada na área de candidatura.',
+            409,
+            'Reconecte a plataforma no Perfil e conclua o login de candidato.',
+          )
+        }
+
+        await onStage('FILLING_FIELDS')
+        await this.fillKnownFields(page, draft)
+        await this.fillApprovedQuestions(page, draft)
+
+        const unresolved = await this.unresolvedQuestions(form)
+        if (unresolved.length) {
+          const question = unresolved[0]!
+          const resolvedAnswer = await input.resolveQuestion?.(question)
+          if (resolvedAnswer && await this.applyResolvedAnswer(form, question, resolvedAnswer)) {
+            continue
+          }
+          throw new AutomationOperationError(
+            'UNKNOWN_QUESTION',
+            `Pergunta pendente: “${question}”`,
+            422,
+            `Responda: “${question}”`,
+          )
+        }
+
+        const upload = form.locator('input[type="file"]:not([disabled])').first()
+        if (await upload.count()) {
+          await onStage('UPLOADING_RESUME')
+          await upload.setInputFiles(temporaryResume)
+        }
+
+        const stepButtonSelectors = [
+          '[data-jobhunter-submit]',
+          'button[type="submit"]',
+          'input[type="submit"]',
+          'button:has-text("Continuar")',
+          'button:has-text("Próximo")',
+          'button:has-text("Avançar")',
+          'button:has-text("Next")',
+          'button:has-text("Enviar candidatura")',
+          'button:has-text("Finalizar candidatura")',
+          'a:has-text("CONCLUIR CANDIDATURA")',
+          'button:has-text("CONCLUIR CANDIDATURA")',
+          'button:has-text("Submit application")',
+          ...(draft.platform === 'INFOJOBS' ? [
+            'a:has-text("CANDIDATAR-ME")',
+            'button:has-text("CANDIDATAR-ME")',
+          ] : []),
+        ]
+        let button = await this.firstVisibleButton(form, stepButtonSelectors)
+        // O InfoJobs renderiza os botões de ação como irmãos do formulário em
+        // algumas versões do modal. A busca global continua limitada aos dois
+        // rótulos específicos para não clicar em navegação ou anúncios.
+        if (!button && draft.platform === 'INFOJOBS') {
+          button = await this.firstVisibleButton(page.locator('body'), [
+            'a:has-text("CONCLUIR CANDIDATURA")',
+            'button:has-text("CONCLUIR CANDIDATURA")',
+            'a:has-text("CANDIDATAR-ME")',
+            'button:has-text("CANDIDATAR-ME")',
+          ])
+        }
+        if (!button) {
+          const controls = await form.locator('button, input[type="submit"], a').evaluateAll((elements) =>
+            elements.slice(0, 20).map((element) => ({
+              tag: element.tagName.toLowerCase(),
+              type: element.getAttribute('type'),
+              text: (element.textContent || element.getAttribute('value') || element.getAttribute('aria-label') || '')
+                .replace(/\s+/g, ' ').trim().slice(0, 100),
+              className: String(element.getAttribute('class') || '').slice(0, 120),
+            })),
+          ).catch(() => [])
+          console.info('[automation:runner] unsupported form controls', {
+            platform: draft.platform,
+            step: step + 1,
+            controls,
+          })
+          const visibleActions = await page.locator('button, a, input[type="submit"]').evaluateAll((elements) =>
+            elements.flatMap((element) => {
+              const html = element as HTMLElement
+              if (!html.offsetParent || element.hasAttribute('disabled')) return []
+              const label = (element.textContent || element.getAttribute('value') || element.getAttribute('aria-label') || '')
+                .replace(/\s+/g, ' ').trim().slice(0, 80)
+              return label ? [label] : []
+            }).slice(0, 12),
+          ).catch(() => [])
+          const visibleHint = visibleActions.length
+            ? ` Controles visíveis: ${visibleActions.join(' | ')}`
+            : ''
+          throw new AutomationOperationError(
+            'FORM_NOT_SUPPORTED',
+            `O botão para continuar ou enviar a candidatura não foi identificado.${visibleHint}`,
+            422,
+            'Abra a vaga para revisar o formulário.',
+          )
+        }
+
+        const buttonLabel = `${await button.textContent().catch(() => '')} ${await button.getAttribute('value').catch(() => '')}`.trim()
+        // No InfoJobs, "CANDIDATAR-ME" abre a próxima etapa. Somente
+        // "CONCLUIR CANDIDATURA" representa o envio final verificável.
+        const finalSubmission = /enviar candidatura|finalizar candidatura|concluir candidatura|submit application|candidatar-se|aplicar/i.test(buttonLabel)
+          && !(draft.platform === 'INFOJOBS' && /candidatar-me/i.test(buttonLabel))
+        const previousUrl = page.url()
+        await onStage(finalSubmission ? 'SUBMITTING' : 'FILLING_FIELDS')
+        await button.click()
+        await page.waitForTimeout(1_200)
+        await this.detectProtection(page)
+
+        const confirmation = await this.readConfirmation(page, previousUrl)
+        if (confirmation) {
+          await onStage('SUBMITTED')
+          return confirmation
+        }
+        if (finalSubmission) {
+          const validationText = await page.locator('[role="alert"], [class*="error" i], [aria-invalid="true"]').allTextContents().catch(() => [])
+          const detail = validationText.map((text) => text.trim()).filter(Boolean)[0]
+          throw new AutomationOperationError(
+            detail ? 'UNKNOWN_QUESTION' : 'SUBMISSION_NOT_CONFIRMED',
+            detail ? `Pergunta ou validação pendente: “${detail.slice(0, 180)}”` : 'O envio não pôde ser confirmado pela plataforma.',
+            409,
+            detail ? `Responda: “${detail.slice(0, 180)}”` : 'Verifique a vaga antes de tentar novamente.',
+          )
+        }
+      }
+      throw new AutomationOperationError(
+        'FORM_NOT_SUPPORTED',
+        'A candidatura possui mais etapas do que o JobHunter consegue concluir com segurança.',
+        422,
+        'Abra a vaga para concluir as etapas restantes.',
+      )
+    } finally {
+      await rm(temporaryDirectory, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  private async fillKnownFields(page: Page, draft: AutomationApplicationDraft) {
+    await fillFirst(page, 'input[name*="name" i], input[autocomplete="name"]', draft.candidateName)
+    await fillFirst(page, 'input[type="email"], input[name*="email" i]', draft.candidateEmail)
+    const values: Array<[string, string | null | undefined]> = [
+      ['input[type="tel"], input[name*="phone" i], input[name*="telefone" i], input[name*="celular" i]', draft.candidatePhone],
+      ['input[name*="cpf" i], input[placeholder*="CPF" i]', draft.candidateCpf],
+      ['input[name="rg" i], input[name*="identity" i], input[placeholder*="RG" i]', draft.candidateRg],
+      ['input[autocomplete="postal-code"], input[name*="postal" i], input[name*="cep" i]', draft.candidatePostalCode],
+      ['input[autocomplete="street-address"], input[name*="address" i], input[name*="endereco" i]', draft.candidateAddress],
+      ['input[name*="addressNumber" i], input[name*="numero" i]', draft.candidateAddressNumber],
+      ['input[name*="neighborhood" i], input[name*="bairro" i]', draft.candidateNeighborhood],
+      ['input[autocomplete="address-level1"], input[name*="state" i], input[name*="estado" i]', draft.candidateState],
+      ['input[autocomplete="country-name"], input[name*="country" i], input[name*="pais" i]', draft.candidateCountry],
+    ]
+    for (const [selector, value] of values) if (value) await fillFirst(page, selector, value)
+    await fillFirst(page, 'textarea[name*="message" i], textarea[name*="cover" i]', draft.applicationMessage)
+  }
+
+  private async findApplicationForm(page: Page): Promise<Locator | null> {
+    await page.locator('form').first().waitFor({ state: 'visible', timeout: 12_000 }).catch(() => undefined)
+    const forms = page.locator('form')
+    let best: { form: Locator; score: number } | null = null
+    for (let index = 0; index < await forms.count(); index += 1) {
+      const form = forms.nth(index)
+      if (!(await form.isVisible().catch(() => false))) continue
+      const score = await form.evaluate((element) => {
+        const count = (selector: string) => element.querySelectorAll(selector).length
+        const action = (element.getAttribute('action') || '').toLowerCase()
+        return count('input[type="file"]') * 12
+          + count('input[type="email"]') * 10
+          + count('input[type="password"]') * 10
+          + count('input[type="tel"]') * 5
+          + Math.min(count('input[type="radio"]'), 4) * 3
+          + count('textarea') * 4
+          + (count('button, a') > 0 && /candidatura|continuar|próximo|avançar|submit/i.test(element.textContent || '') ? 6 : 0)
+          + Math.min(count('[required]'), 5)
+          + (element.closest('[role="dialog"], [class*="modal" i]') ? 8 : 0)
+          - (/search|buscar|pesquisa/.test(action) ? 12 : 0)
+      }).catch(() => -1)
+      if (!best || score > best.score) best = { form, score }
+    }
+    return best && best.score >= 5 ? best.form : null
+  }
+
+  private async fillApprovedQuestions(page: Page, draft: AutomationApplicationDraft) {
+    for (const question of draft.questions) {
+      if (question.requiresManualReview || question.sensitive || !question.answer) continue
+      const answer = question.answer
+      const field = page.getByLabel(question.label, { exact: false }).first()
+      if (!(await field.isVisible().catch(() => false))) continue
+      const tagName = await field.evaluate((element) => element.tagName.toLowerCase()).catch(() => '')
+      const type = await field.getAttribute('type')
+      if (tagName === 'select') await field.selectOption({ label: answer }).catch(() => undefined)
+      else if (type === 'checkbox' || type === 'radio') {
+        const answerOption = page.getByLabel(answer, { exact: false }).first()
+        if (await answerOption.isVisible().catch(() => false)) {
+          await answerOption.check().catch(() => undefined)
+        } else {
+          await field.check().catch(() => undefined)
+        }
+      }
+      else await field.fill(answer).catch(() => undefined)
+    }
+  }
+
+  private async unresolvedQuestions(form: ReturnType<Page['locator']>) {
+    return form.locator('input[required]:not([type="hidden"]):not([type="file"]), input[type="radio"], textarea[required], select[required]').evaluateAll((elements) => elements.flatMap((element) => {
+      const field = element as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+      const type = field instanceof HTMLInputElement ? field.type : ''
+      const radioGroupAnswered = type === 'radio' && field.name
+        ? Boolean(document.querySelector(`input[type="radio"][name="${CSS.escape(field.name)}"]:checked`))
+        : false
+      const unresolved = (type === 'checkbox' || type === 'radio')
+        ? !(field as HTMLInputElement).checked && !radioGroupAnswered
+        : !String(field.value ?? '').trim()
+      if (field.disabled || !unresolved || !field.offsetParent) return []
+      if (type === 'radio' && field.name) {
+        const firstRadio = document.querySelector(`input[type="radio"][name="${CSS.escape(field.name)}"]`)
+        if (firstRadio !== field) return []
+      }
+      const explicitLabel = field.id ? document.querySelector(`label[for="${CSS.escape(field.id)}"]`)?.textContent : null
+      const group = type === 'radio'
+        ? field.closest('fieldset, [role="radiogroup"], [class*="question" i], [class*="form-group" i]')
+        : null
+      const groupHeading = group?.querySelector('legend, h1, h2, h3, h4, p, [class*="title" i], [class*="label" i]')?.textContent
+        || field.parentElement?.parentElement?.previousElementSibling?.textContent
+      const label = groupHeading || explicitLabel || field.getAttribute('aria-label') || field.closest('label')?.textContent || field.getAttribute('placeholder') || field.getAttribute('name') || 'Campo obrigatório'
+      return [label.replace(/\s+/g, ' ').trim().slice(0, 180)]
+    })).catch(() => [] as string[])
+  }
+
+  private async applyResolvedAnswer(
+    form: ReturnType<Page['locator']>,
+    question: string,
+    answer: string,
+  ) {
+    const normalize = (value: string) => value.normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim()
+    const labelled = form.getByLabel(question, { exact: false }).first()
+    if (await labelled.isVisible().catch(() => false)) {
+      const tag = await labelled.evaluate((element) => element.tagName.toLowerCase()).catch(() => '')
+      const type = (await labelled.getAttribute('type'))?.toLowerCase() ?? ''
+      if (tag === 'textarea' || (tag === 'input' && !['radio', 'checkbox', 'file', 'submit'].includes(type))) {
+        await labelled.fill(answer).catch(() => undefined)
+        return true
+      }
+      if (tag === 'select') {
+        await labelled.selectOption({ label: answer }).catch(async () => labelled.selectOption(answer).catch(() => undefined))
+        return true
+      }
+      if (type === 'checkbox') {
+        const affirmative = /^(sim|yes|aceito|concordo)\b/i.test(normalize(answer))
+        await labelled.setChecked(affirmative).catch(() => undefined)
+        return await labelled.isChecked().catch(() => false) === affirmative
+      }
+    }
+    const radios = form.locator('input[type="radio"]')
+    const index = await radios.evaluateAll((elements, expected) => {
+      const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+      const expectedQuestion = normalize(expected.question)
+      const expectedAnswer = normalize(expected.answer)
+      return elements.findIndex((element) => {
+        const field = element as HTMLInputElement
+        const explicitLabel = field.id ? document.querySelector(`label[for="${CSS.escape(field.id)}"]`)?.textContent : null
+        const option = normalize(explicitLabel || field.closest('label')?.textContent || field.value || '')
+        const container = field.closest('fieldset, [role="radiogroup"], [class*="question" i], [class*="form-group" i]')
+          || field.parentElement?.parentElement?.parentElement
+        const containerText = normalize(container?.textContent || '')
+        const questionMatches = containerText.includes(expectedQuestion)
+          || expectedQuestion.includes(containerText.slice(0, Math.min(containerText.length, 80)))
+        const answerMatches = option === expectedAnswer
+          || option.startsWith(`${expectedAnswer} `)
+          || expectedAnswer.startsWith(`${option} `)
+        return questionMatches && answerMatches
+      })
+    }, { question, answer }).catch(() => -1)
+    if (index < 0) return false
+    const target = radios.nth(index)
+    if (!(await target.isVisible().catch(() => false))) return false
+    await target.check().catch(() => undefined)
+    return await target.isChecked().catch(() => false)
+  }
+
+  private async firstVisibleButton(form: ReturnType<Page['locator']>, selectors: string[]) {
+    const buttons = form.locator(selectors.join(', '))
+    for (let index = 0; index < await buttons.count(); index += 1) {
+      const button = buttons.nth(index)
+      if (
+        await button.isVisible().catch(() => false)
+        && await button.isEnabled().catch(() => false)
+      ) return button
+    }
+    return null
+  }
+
+  private async readConfirmation(page: Page, previousUrl: string): Promise<SubmissionConfirmation | null> {
+    const successSelector = '[data-jobhunter-success], [role="status"]:has-text("sucesso"), text=/application (sent|submitted)/i, text=/candidatura (enviada|realizada)/i'
+    const confirmedByMessage = await visibleCount(page, successSelector)
+    const currentUrl = page.url()
+    const confirmedByUrl = currentUrl !== previousUrl && /confirm|success|submitted|application-complete|obrigado/i.test(currentUrl)
+    const externalApplicationId = new URL(currentUrl).searchParams.get('applicationId') ?? currentUrl.match(/applications?\/([\w-]{6,})/i)?.[1] ?? null
+    if (!confirmedByMessage && !confirmedByUrl && !externalApplicationId) return null
+    return { confirmed: true, confirmationUrl: currentUrl, externalApplicationId, evidence: externalApplicationId ? 'EXTERNAL_ID' : confirmedByMessage ? 'SUCCESS_MESSAGE' : 'CONFIRMATION_URL' }
+  }
+
+  private async acceptCookieConsent(page: Page) {
+    const consentButton = page.locator([
+      '[role="dialog"] button:has-text("Aceitar")',
+      '[role="dialog"] button:has-text("Agree and close")',
+      '[role="dialog"] button:has-text("Accept all")',
+      '#onetrust-accept-btn-handler',
+    ].join(', ')).first()
+    if (await consentButton.isVisible().catch(() => false)) {
+      await consentButton.click().catch(() => undefined)
+      await page.waitForTimeout(300)
     }
   }
 

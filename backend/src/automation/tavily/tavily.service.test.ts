@@ -48,6 +48,10 @@ test('rejects vacancies explicitly marked as closed', () => {
     'Analista Service Desk N1',
     'No momento, não estamos aceitando novas candidaturas para esta vaga.',
   ), false)
+  assert.equal(isLikelyAvailableJobResult(
+    'Vaga de emprego de Analista de TI Júnior',
+    'Você deve preencher pelo menos um dos campos acima para poder buscar vagas. Outras vagas similares. Candidatura enviada. Candidatura enviada.',
+  ), false)
 })
 
 test('rejects job search pages and keeps individual vacancies', () => {
@@ -78,6 +82,14 @@ test('rejects job search pages and keeps individual vacancies', () => {
   assert.equal(isLikelyIndividualJobResult(
     'https://portal.gupy.io/job-search/term=suporte',
     'Portal de Vagas da Gupy',
+  ), false)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://www.catho.com.br/vagas/analista-de-ti-junior/12345678/',
+    'Analista de TI Júnior | Empresa Exemplo',
+  ), true)
+  assert.equal(isLikelyIndividualJobResult(
+    'https://www.catho.com.br/vagas/analista-de-ti-junior/',
+    'Vagas de Analista de TI Júnior',
   ), false)
   assert.equal(isLikelyIndividualJobResult(
     'https://empresa.example/careers/desenvolvedor-front-end-junior',

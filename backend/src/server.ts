@@ -98,6 +98,7 @@ const automationService = new AutomationService(
   new LocalTestJobAdapter(),
   platformSessionService,
   new PlaywrightApplicationRunner(),
+  ragService,
 )
 const tavilyService = new TavilyService(env.TAVILY_API_KEY, env.TAVILY_TIMEOUT_MS)
 const jobDiscoveryService = new JobDiscoveryService(
@@ -105,6 +106,7 @@ const jobDiscoveryService = new JobDiscoveryService(
   tavilyService,
   analysisService,
   auditService,
+  geminiService,
   automationService,
 )
 const app = createApp({

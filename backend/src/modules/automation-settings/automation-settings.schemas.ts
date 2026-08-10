@@ -5,7 +5,7 @@ const stringList = z.array(z.string().trim().min(1).max(160)).max(100)
 export const automationSettingsSchema = z.object({
   mode: z.enum(['MANUAL', 'ASSISTED', 'AUTOMATIC']).optional(),
   minimumCompatibility: z.number().int().min(0).max(100).optional(),
-  maximumApplicationsPerDay: z.number().int().min(1).max(50).optional(),
+  maximumApplicationsPerDay: z.number().int().min(1).max(30).optional(),
   allowedRoles: stringList.optional(),
   excludedRoles: stringList.optional(),
   allowedLocations: stringList.optional(),

@@ -52,6 +52,23 @@ async function launchBrowser(headless: boolean) {
   }
 }
 
+async function hasVisibleElement(page: Page, selector: string) {
+  const elements = page.locator(selector)
+  for (let index = 0; index < await elements.count(); index += 1) {
+    if (await elements.nth(index).isVisible().catch(() => false)) return true
+  }
+  return false
+}
+
+async function navigateForSessionValidation(page: Page, url: string) {
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 })
+  } catch (error) {
+    if (!(error instanceof Error) || !/net::ERR_ABORTED/i.test(error.message)) throw error
+    await page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => undefined)
+  }
+}
+
 export class PlatformSessionService {
   private readonly cipher: PlatformSessionCipher | null
   private readonly connections = new Map<string, SafeConnectionState>()
@@ -171,10 +188,7 @@ export class PlatformSessionService {
     const page = await context.newPage()
     if (platform === 'GUPY') {
       const config = getPlatformConfig(platform)
-      await page.goto(config.validationUrl, {
-        waitUntil: 'domcontentloaded',
-        timeout: 30_000,
-      })
+      await navigateForSessionValidation(page, config.validationUrl)
       if (!(await this.isAuthenticated(page, platform))) {
         await context.close().catch(() => undefined)
         await browser.close().catch(() => undefined)
@@ -213,10 +227,7 @@ export class PlatformSessionService {
     try {
       authenticatedContext = await this.getAuthenticatedContext(userId, platform)
       const config = getPlatformConfig(platform)
-      await authenticatedContext.page.goto(config.validationUrl, {
-        waitUntil: 'domcontentloaded',
-        timeout: 30_000,
-      })
+      await navigateForSessionValidation(authenticatedContext.page, config.validationUrl)
       const valid = await this.isAuthenticated(authenticatedContext.page, platform)
       if (!valid) {
         await this.markSessionExpired(userId, platform)
@@ -243,6 +254,20 @@ export class PlatformSessionService {
       return updated
     } catch (error) {
       if (error instanceof AutomationOperationError) throw error
+      console.error('[platform-session] validation failed', {
+        platform,
+        name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message : String(error),
+      })
+      if (error instanceof Error && /ERR_NETWORK_ACCESS_DENIED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/i.test(error.message)) {
+        await this.recordSessionEvent(userId, platform, 'VALIDATION_NETWORK_BLOCKED', 'FAILED')
+        throw new AutomationOperationError(
+          'TEMPORARY_FAILURE',
+          'O navegador da automação não conseguiu acessar a plataforma. Sua sessão não foi apagada.',
+          503,
+          'Reinicie o backend com acesso à internet e tente novamente.',
+        )
+      }
       await this.recordSessionEvent(userId, platform, 'VALIDATION_FAILED', 'FAILED')
       throw new AutomationOperationError(
         'TEMPORARY_FAILURE',
@@ -301,6 +326,12 @@ export class PlatformSessionService {
         waitUntil: 'domcontentloaded',
         timeout: 30_000,
       })
+      console.info('[platform-session] login page opened', {
+        platform,
+        requestedUrl: config.loginUrl,
+        currentUrl: page.url(),
+        status: response?.status() ?? null,
+      })
       if (response && response.status() >= 400) {
         const status = response.status()
         throw new AutomationOperationError(
@@ -320,7 +351,35 @@ export class PlatformSessionService {
       )
 
       const deadline = Date.now() + this.connectionTimeoutMs
+      let lastObservedPages = ''
       while (Date.now() < deadline) {
+        const openPages = context.pages()
+        const observedPages = openPages.map((openPage) => {
+          try {
+            const url = new URL(openPage.url())
+            return `${url.origin}${url.pathname}`
+          } catch {
+            return openPage.url().split('?')[0]
+          }
+        }).join(' | ')
+        if (observedPages !== lastObservedPages) {
+          lastObservedPages = observedPages
+          console.info('[platform-session] observed pages changed', {
+            platform,
+            pages: observedPages,
+          })
+        }
+        let authenticatedNow = false
+        for (const candidatePage of [...openPages].reverse()) {
+          if (await this.isAuthenticated(candidatePage, platform).catch(() => false)) {
+            page = candidatePage
+            authenticatedNow = true
+            break
+          }
+        }
+        if (!authenticatedNow && openPages.length && page.isClosed()) {
+          page = openPages.at(-1)!
+        }
         const currentUrl = page.url().toLowerCase()
         if (platform === 'GLASSDOOR') {
           const blockedByGlassdoor = await page.getByText('Humans only', { exact: true })
@@ -355,8 +414,8 @@ export class PlatformSessionService {
           )
           return
         }
-        if (await this.isAuthenticated(page, platform)) {
-          this.updateConnection(connectionId, 'AUTHENTICATED', 'Login confirmado.')
+        if (authenticatedNow || await this.isAuthenticated(page, platform)) {
+          this.updateConnection(connectionId, 'AUTHENTICATED', 'Login confirmado na área do candidato.')
           const storageState = await context.storageState()
           this.updateConnection(connectionId, 'SAVING_SESSION', 'Salvando a sessão criptografada.')
           const encrypted = this.getCipher().encrypt(JSON.stringify(storageState))
@@ -411,6 +470,11 @@ export class PlatformSessionService {
       const message = error instanceof Error && /executable doesn't exist|browserType\.launch/i.test(error.message)
         ? 'O Chromium do Playwright não está instalado. Execute npx playwright install chromium.'
         : safeAutomationErrorMessage(error)
+      console.error('[platform-session] connection failed', {
+        platform,
+        name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message : String(error),
+      })
       this.updateConnection(connectionId, 'FAILED', message)
       await this.recordSessionEvent(userId, platform, 'SESSION_CONNECTION_FAILED', 'FAILED')
     } finally {
@@ -427,18 +491,49 @@ export class PlatformSessionService {
       parsedUrl = null
     }
 
+    if (
+      platform === 'CATHO'
+      && parsedUrl?.hostname.endsWith('catho.com.br')
+      && parsedUrl.pathname.toLowerCase().includes('/area-candidato')
+    ) return true
+
+    const credentialFormVisible = await hasVisibleElement(
+      page,
+      'input[type="password"], input[autocomplete="current-password"], form[action*="login" i], form[action*="signin" i]',
+    )
+    if (credentialFormVisible) return false
+
     if (platform === 'GUPY' && parsedUrl && ['gestao.gupy.io', 'login.gupy.io'].includes(parsedUrl.hostname)) {
       const path = parsedUrl.pathname.toLowerCase()
       if (path.includes('/signin') || path.includes('/signup')) return false
-      if (path.startsWith('/candidates') && !path.includes('/signin') && !path.includes('/signup')) {
-        return true
-      }
+      if (path.includes('/candidates/applications') || path.includes('/candidates/profile')) return true
+      return hasVisibleElement(page, 'text=/minhas candidaturas|meu perfil|sair da conta|logout/i')
     }
     if (platform === 'VAGAS_COM' && parsedUrl?.hostname.endsWith('vagas.com.br')) {
       const path = parsedUrl.pathname.toLowerCase()
       if (!path.startsWith('/login-candidatos') && !path.includes('/recuperar-acesso')) {
         return true
       }
+    }
+    if (platform === 'INFOJOBS' && parsedUrl?.hostname.endsWith('infojobs.com.br')) {
+      const publicLoginVisible = await hasVisibleElement(
+        page,
+        'a:text-is("Login"), a:text-is("Cadastrar CV")',
+      )
+      if (publicLoginVisible) return false
+      if (parsedUrl.pathname.toLowerCase().startsWith('/candidate')) return true
+      return hasVisibleElement(
+        page,
+        'text=/minha área|meu currículo|minhas candidaturas|meu perfil|sair da conta|logout/i',
+      )
+    }
+    if (platform === 'CATHO' && parsedUrl?.hostname.endsWith('catho.com.br')) {
+      const path = parsedUrl.pathname.toLowerCase()
+      if (path.includes('/signin') || path.includes('/login')) return false
+      return hasVisibleElement(
+        page,
+        'text=/área do candidato|minha conta|meu currículo|minhas vagas|sair|logout/i',
+      ) || path.includes('/perfil') || path.includes('/curriculo') || path.includes('/area-candidato')
     }
     if (platform === 'TOTVS' && parsedUrl?.hostname === 'centraldocandidato.totvs.app') {
       const path = parsedUrl.pathname.toLowerCase()
@@ -454,7 +549,7 @@ export class PlatformSessionService {
     const hasCookie = config.authenticationCookieNames.some((name) =>
       cookies.some((cookie) => cookie.name === name && Boolean(cookie.value)),
     )
-    return matchesUrl || hasCookie
+    return (matchesUrl || hasCookie) && !credentialFormVisible
   }
 
   private async prepareLoginPage(page: Page, platform: SupportedPlatform): Promise<Page> {

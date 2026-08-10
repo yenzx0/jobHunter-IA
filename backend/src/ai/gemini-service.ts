@@ -23,6 +23,15 @@ import {
   vacancyAnalysisResultSchema,
 } from './schemas/vacancy-analysis-schema.js'
 import {
+  jobListingValidationJsonSchema,
+  jobListingValidationSchema,
+  type JobListingValidation,
+} from './schemas/job-listing-validation-schema.js'
+import {
+  buildJobListingValidationPrompt,
+  jobListingValidationSystemInstruction,
+} from './prompts/job-listing-validation-prompt.js'
+import {
   ragAnswerJsonSchema,
   ragAnswerSchema,
 } from '../modules/rag/rag.schemas.js'
@@ -186,6 +195,37 @@ export class GeminiService {
     const validation = ragAnswerSchema.safeParse(parsedResponse)
     if (!validation.success) throw new GeminiError('GEMINI_INVALID_RESPONSE')
     return validation.data.answer
+  }
+
+  async validateJobListing(input: {
+    url: string
+    title: string
+    company: string
+    platform: string
+    description: string
+  }): Promise<JobListingValidation> {
+    try {
+      const response = await this.runWithTimeout((abortSignal) => this.generateContent({
+        model: this.model,
+        contents: [{ text: buildJobListingValidationPrompt(input) }],
+        config: {
+          systemInstruction: jobListingValidationSystemInstruction,
+          maxOutputTokens: 800,
+          responseMimeType: 'application/json',
+          responseJsonSchema: jobListingValidationJsonSchema,
+          httpOptions: { timeout: this.timeoutMs },
+          abortSignal,
+        },
+      }))
+      this.ensureResponseWasNotBlocked(response)
+      const rawResponse = response.text?.trim()
+      if (!rawResponse) throw new GeminiError('GEMINI_EMPTY_RESPONSE')
+      const validation = jobListingValidationSchema.safeParse(JSON.parse(rawResponse))
+      if (!validation.success) throw new GeminiError('GEMINI_INVALID_RESPONSE')
+      return validation.data
+    } catch (error) {
+      throw mapGeminiApiError(error)
+    }
   }
 
   async analyze(input: VacancyAnalysisInput): Promise<GeminiVacancyAssessment> {

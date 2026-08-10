@@ -164,6 +164,32 @@ test('retorna uma análise válida e envia configuração estruturada', async ()
   assert.ok(parameters?.config?.responseJsonSchema)
 })
 
+test('valida um link de vaga com saída estruturada', async () => {
+  let parameters: GenerateContentParameters | undefined
+  const service = createService(async (received) => {
+    parameters = received
+    return { text: JSON.stringify({
+      isIndividualJob: true,
+      isOpen: true,
+      title: 'Analista de TI Júnior',
+      company: 'Empresa Exemplo',
+      reason: 'Página individual com descrição e candidatura disponível.',
+    }) }
+  })
+
+  const result = await service.validateJobListing({
+    url: 'https://example.test/vaga/123',
+    title: 'Analista de TI Júnior',
+    company: 'Empresa Exemplo',
+    platform: 'INFOJOBS',
+    description: 'Descrição da vaga e requisitos.',
+  })
+
+  assert.equal(result.isOpen, true)
+  assert.equal(parameters?.config?.responseMimeType, 'application/json')
+  assert.ok(parameters?.config?.responseJsonSchema)
+})
+
 test('rejeita resposta vazia', async () => {
   const service = createService(async () => ({ text: '  ' }))
   await expectGeminiError(service.analyze(validInput), {

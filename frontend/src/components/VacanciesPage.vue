@@ -17,6 +17,10 @@ const errorMessage = ref('')
 const activeFilter = ref<'ALL' | 'RECOMMENDED' | 'ERROR'>('ALL')
 const expandedId = ref<string | null>(null)
 
+function notifyApplicationsUpdated() {
+  window.dispatchEvent(new CustomEvent('jobhunter:applications-updated'))
+}
+
 function tr(portuguese: string, english: string) {
   return props.locale === 'pt-BR' ? portuguese : english
 }
@@ -90,6 +94,7 @@ async function vacancyAction(
 ) {
   try {
     const result = await performVacancyAction(vacancy.id, action)
+    if (action === 'SUBMITTED_MANUALLY') notifyApplicationsUpdated()
     if (action === 'DISMISS' || action === 'SUBMITTED_MANUALLY') {
       vacancies.value = vacancies.value.filter(({ id }) => id !== vacancy.id)
       return

@@ -55,7 +55,7 @@ export function createApp(options: AppOptions = {}) {
   app.disable('x-powered-by')
   app.use(
     cors({
-      origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+      origin: /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/,
     }),
   )
   app.use(express.json({ limit: '1mb' }))
@@ -152,7 +152,7 @@ export function createApp(options: AppOptions = {}) {
   })
 
   app.use((
-    _error: unknown,
+    error: unknown,
     request: Request,
     response: Response,
     _next: NextFunction,
@@ -160,6 +160,7 @@ export function createApp(options: AppOptions = {}) {
     console.error('Falha interna controlada na API.', {
       method: request.method,
       path: request.path,
+      error,
     })
     response.status(500).json({
       error: 'Erro interno do servidor.',

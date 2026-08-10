@@ -18,6 +18,7 @@ export class AutomationSettingsService {
       update: {},
       create: {
         userId,
+        maximumApplicationsPerDay: 30,
         allowedRoles: emptyList,
         excludedRoles: emptyList,
         allowedLocations: emptyList,
