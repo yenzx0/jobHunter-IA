@@ -60,21 +60,6 @@ export type VacancyAnalysisResult = {
   scoringVersion: string
 }
 
-export type VacancyAnalysis = {
-  id: string
-  role: string
-  company: string
-  jobUrl: string | null
-  description: string
-  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
-  result: VacancyAnalysisResult | null
-  error: string | null
-  vacancyId: string | null
-  userId: string
-  createdAt: string
-  updatedAt: string
-}
-
 export type JobVacancy = {
   id: string
   title: string
@@ -96,24 +81,11 @@ export type JobVacancy = {
   updatedAt: string
   latestAnalysis: {
     id: string
-    status: VacancyAnalysis['status']
+    status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
     result: VacancyAnalysisResult | null
     error: string | null
     createdAt: string
   } | null
-}
-
-export type AuditEntry = {
-  id: string
-  userId: string
-  actionType: string
-  entityType: string
-  entityId: string | null
-  platform: string | null
-  status: string
-  summary: string
-  metadata: Record<string, unknown> | null
-  createdAt: string
 }
 
 export type KnowledgeDocument = {
@@ -191,74 +163,6 @@ export type AutomationSettingsAutofillResult = {
   profileUpdated: boolean
 }
 
-export type AssistedApplicationDraft = {
-  platform: string
-  vacancyExternalId: string
-  jobUrl: string
-  role: string
-  company: string
-  candidateName: string
-  candidateEmail: string
-  candidateCpf?: string | null
-  candidateRg?: string | null
-  candidatePhone?: string | null
-  candidatePostalCode?: string | null
-  candidateAddress?: string | null
-  candidateAddressNumber?: string | null
-  candidateNeighborhood?: string | null
-  candidateState?: string | null
-  candidateCountry?: string | null
-  resumeId: string
-  resumeName: string
-  applicationMessage: string
-  questions: Array<{
-    id: string
-    label: string
-    answer: string | null
-    source: 'PROFILE' | 'APPROVED_ANSWER' | 'MANUAL'
-    requiresManualReview: boolean
-    sensitive: boolean
-  }>
-  requiresCaptcha: boolean
-  requiresAuthentication: boolean
-  manualActionReasons: string[]
-}
-
-export type AssistedApplication = {
-  id: string
-  company: string
-  role: string
-  location: string
-  mode: string
-  status: string
-  jobUrl: string | null
-  notes: string | null
-  vacancyId: string | null
-  preparation: {
-    draft: AssistedApplicationDraft
-    approval: {
-      required: true
-      approved: boolean
-      approvedAt: string | null
-      approvedBy: string | null
-    }
-    submission?: {
-      status: string
-      submittedAt: string | null
-      message: string
-      manualActionReasons: string[]
-    }
-  }
-  createdAt: string
-  updatedAt: string
-}
-
-export type LocalJobSearchResult = {
-  simulated: true
-  platform: 'LOCAL_TEST'
-  vacancies: JobVacancy[]
-}
-
 export type JobDiscoveryResult = {
   source: 'TAVILY'
   vacancies: Array<JobVacancy & {
@@ -281,7 +185,7 @@ export type JobDiscoveryResult = {
   }
 }
 
-export type AutomationAttempt = {
+type AutomationAttempt = {
   id: string
   platform: string
   stage: string
@@ -321,18 +225,6 @@ export type PlatformConnection = {
   updatedAt: string
 }
 
-export type ResumeVersion = {
-  id: string
-  name: string
-  targetRole: string | null
-  language: 'pt-BR' | 'en'
-  structuredContent: Record<string, unknown>
-  version: number
-  isDefault: boolean
-  isActive: boolean
-  updatedAt: string
-}
-
 export type ApiApplication = Omit<ApplicationDraft, 'jobUrl' | 'notes'> & {
   id: string
   userId: string
@@ -364,11 +256,11 @@ export class ApiError extends Error {
   }
 }
 
-export function getAuthToken() {
+function getAuthToken() {
   return localStorage.getItem(tokenKey)
 }
 
-export function clearAuthToken() {
+function clearAuthToken() {
   localStorage.removeItem(tokenKey)
 }
 
@@ -419,31 +311,6 @@ async function request<T>(
   }
 
   return body as T
-}
-
-export async function registerUser(input: {
-  name: string
-  birthDate: string
-  email: string
-  password: string
-}) {
-  const response = await request<ApiEnvelope<AuthUser>>('/auth/register', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  })
-  return response.data
-}
-
-export async function loginUser(input: { email: string; password: string }) {
-  const response = await request<ApiEnvelope<{ token: string; user: AuthUser }>>(
-    '/auth/login',
-    {
-      method: 'POST',
-      body: JSON.stringify(input),
-    },
-  )
-  localStorage.setItem(tokenKey, response.data.token)
-  return response.data.user
 }
 
 export async function getCurrentUser() {
@@ -558,70 +425,6 @@ export async function downloadResume() {
   return response.blob()
 }
 
-export async function listAnalyses() {
-  const response = await request<ApiEnvelope<VacancyAnalysis[]>>('/analyses', {}, true)
-  return response.data
-}
-
-export async function createAnalysis(input: {
-  role: string
-  company: string
-  platform?: string
-  location?: string
-  workModel?: string
-  jobUrl: string
-  description: string
-  language: 'pt-BR' | 'en'
-}) {
-  const response = await request<ApiEnvelope<VacancyAnalysis>>(
-    '/analyses',
-    {
-      method: 'POST',
-      body: JSON.stringify(input),
-    },
-    true,
-  )
-  return response.data
-}
-
-export async function removeAnalysis(id: string) {
-  await request<null>(`/analyses/${id}`, { method: 'DELETE' }, true)
-}
-
-export async function retryAnalysis(id: string, language: 'pt-BR' | 'en') {
-  const response = await request<ApiEnvelope<VacancyAnalysis>>(
-    `/analyses/${id}/retry`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ language }),
-    },
-    true,
-  )
-  return response.data
-}
-
-export async function listVacancies(filters: {
-  status?: string
-  minimumScore?: number
-} = {}) {
-  const params = new URLSearchParams()
-  if (filters.status) params.set('status', filters.status)
-  if (filters.minimumScore !== undefined) {
-    params.set('minimumScore', String(filters.minimumScore))
-  }
-  const suffix = params.size ? `?${params.toString()}` : ''
-  const response = await request<ApiEnvelope<JobVacancy[]>>(
-    `/vacancies${suffix}`,
-    {},
-    true,
-  )
-  return response.data
-}
-
-export async function removeVacancy(id: string) {
-  await request<null>(`/vacancies/${id}`, { method: 'DELETE' }, true)
-}
-
 export async function performVacancyAction(
   id: string,
   action: 'SAVE' | 'UNSAVE' | 'MANUAL_IN_PROGRESS' | 'SUBMITTED_MANUALLY' | 'DISMISS' | 'RETRY',
@@ -629,30 +432,6 @@ export async function performVacancyAction(
   const response = await request<ApiEnvelope<{ vacancy: JobVacancy; application: ApiApplication | null }>>(
     `/vacancies/${id}/actions`,
     { method: 'POST', body: JSON.stringify({ action }) },
-    true,
-  )
-  return response.data
-}
-
-export async function listAuditEntries(filters: {
-  actionType?: string
-  status?: string
-  platform?: string
-  dateFrom?: string
-  dateTo?: string
-} = {}) {
-  const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(filters)) {
-    if (!value) continue
-    params.set(
-      key,
-      key === 'dateTo' ? `${value}T23:59:59.999` : value,
-    )
-  }
-  const suffix = params.size ? `?${params.toString()}` : ''
-  const response = await request<ApiEnvelope<AuditEntry[]>>(
-    `/audit${suffix}`,
-    {},
     true,
   )
   return response.data
@@ -815,21 +594,6 @@ export async function autofillAutomationSettings() {
   return response.data
 }
 
-export async function searchLocalTestJobs(input: {
-  query?: string
-  roles?: string[]
-  locations?: string[]
-  workModels?: string[]
-  limit?: number
-}) {
-  const response = await request<ApiEnvelope<LocalJobSearchResult>>(
-    '/automation/test/search',
-    { method: 'POST', body: JSON.stringify(input) },
-    true,
-  )
-  return response.data
-}
-
 export async function discoverJobs(input: {
   query: string
   locations?: string[]
@@ -852,51 +616,6 @@ export async function getAiCentralOverview() {
 export async function retryAutomaticApplication(vacancyId: string) {
   const response = await request<ApiEnvelope<unknown>>(
     `/automation/vacancies/${vacancyId}/retry`,
-    { method: 'POST' },
-    true,
-  )
-  return response.data
-}
-
-export async function listAssistedApplications() {
-  const response = await request<ApiEnvelope<AssistedApplication[]>>(
-    '/automation/reviews',
-    {},
-    true,
-  )
-  return response.data
-}
-
-export async function prepareAssistedApplication(vacancyId: string) {
-  const response = await request<ApiEnvelope<AssistedApplication>>(
-    `/automation/vacancies/${vacancyId}/prepare`,
-    { method: 'POST' },
-    true,
-  )
-  return response.data
-}
-
-export async function approveAssistedApplication(applicationId: string) {
-  const response = await request<ApiEnvelope<AssistedApplication>>(
-    `/automation/applications/${applicationId}/approve`,
-    { method: 'POST' },
-    true,
-  )
-  return response.data
-}
-
-export async function simulateAssistedApplicationSubmission(applicationId: string) {
-  const response = await request<ApiEnvelope<AssistedApplication>>(
-    `/automation/applications/${applicationId}/simulate-submit`,
-    { method: 'POST' },
-    true,
-  )
-  return response.data
-}
-
-export async function submitAssistedApplication(applicationId: string) {
-  const response = await request<ApiEnvelope<AssistedApplication>>(
-    `/automation/applications/${applicationId}/submit`,
     { method: 'POST' },
     true,
   )
@@ -937,47 +656,4 @@ export async function validatePlatformSession(platform: PlatformSession['platfor
 
 export async function disconnectPlatform(platform: PlatformSession['platform']) {
   await request<null>(`/platform-sessions/${platform}`, { method: 'DELETE' }, true)
-}
-
-export async function listResumeVersions() {
-  const response = await request<ApiEnvelope<ResumeVersion[]>>('/resumes', {}, true)
-  return response.data
-}
-
-export async function createResumeVersion(input: {
-  name: string
-  targetRole: string
-  language: 'pt-BR' | 'en'
-  structuredContent: Record<string, unknown>
-  isDefault: boolean
-}) {
-  const response = await request<ApiEnvelope<ResumeVersion>>(
-    '/resumes',
-    { method: 'POST', body: JSON.stringify(input) },
-    true,
-  )
-  return response.data
-}
-
-export async function removeResumeVersion(id: string) {
-  await request<null>(`/resumes/${id}`, { method: 'DELETE' }, true)
-}
-
-export async function updateResumeVersion(
-  id: string,
-  input: Partial<{
-    name: string
-    targetRole: string
-    language: 'pt-BR' | 'en'
-    structuredContent: Record<string, unknown>
-    isDefault: boolean
-    isActive: boolean
-  }>,
-) {
-  const response = await request<ApiEnvelope<ResumeVersion>>(
-    `/resumes/${id}`,
-    { method: 'PATCH', body: JSON.stringify(input) },
-    true,
-  )
-  return response.data
 }

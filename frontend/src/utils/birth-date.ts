@@ -7,7 +7,7 @@ export function formatBirthDateInput(value: string) {
   return [day, month, year].filter(Boolean).join('/')
 }
 
-export function parseBirthDateInput(value: string) {
+function parseBirthDateInput(value: string) {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value)
   if (!match) return null
 
@@ -27,7 +27,7 @@ export function parseBirthDateInput(value: string) {
   return date
 }
 
-export function calculateAge(birthDate: Date) {
+function calculateAge(birthDate: Date) {
   const today = new Date()
   let age = today.getFullYear() - birthDate.getUTCFullYear()
   const birthdayHasPassed =
