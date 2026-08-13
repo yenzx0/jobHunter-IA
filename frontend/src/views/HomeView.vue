@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import AiHubPage from '@/components/AiHubPage.vue'
 import ApplicationForm from '@/components/ApplicationForm.vue'
 import ProfileKnowledgeCard from '@/components/ProfileKnowledgeCard.vue'
@@ -48,7 +48,6 @@ type DashboardPage =
   | 'profile'
   | 'ai-hub'
 
-const router = useRouter()
 const route = useRoute()
 const applications = ref<Application[]>([])
 const currentUser = ref<AuthUser | null>(null)
