@@ -105,3 +105,57 @@ export function normalizePlatform(value: string): SupportedPlatform | null {
 export function getPlatformConfig(platform: SupportedPlatform) {
   return configurations[platform]
 }
+
+export function isAuthenticationRoute(platform: SupportedPlatform, value: string) {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+
+  const hostname = url.hostname.toLowerCase()
+  const path = url.pathname.toLowerCase()
+
+  if (platform === 'GUPY') {
+    return hostname === 'login.gupy.io'
+      && (path.includes('/signin') || path.includes('/signup'))
+  }
+  if (platform === 'INFOJOBS') {
+    return hostname === 'login.infojobs.com.br'
+      || path.includes('/signin-oidc')
+      || path.includes('/account/login')
+  }
+  return false
+}
+
+export function isAuthenticatedCandidateRoute(platform: SupportedPlatform, value: string) {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    return false
+  }
+
+  const hostname = url.hostname.toLowerCase()
+  const path = url.pathname.toLowerCase()
+
+  if (platform === 'GUPY') {
+    const candidateHost = hostname === 'login.gupy.io'
+      || hostname === 'gestao.gupy.io'
+      || hostname === 'candidates.gupy.io'
+      || hostname === 'portal.gupy.io'
+    return candidateHost && (
+      path.includes('/candidates/applications')
+      || path.includes('/candidates/profile')
+      || path.includes('/candidate/applications')
+      || path.includes('/candidate/profile')
+    )
+  }
+  if (platform === 'INFOJOBS') {
+    return hostname.endsWith('infojobs.com.br')
+      && hostname !== 'login.infojobs.com.br'
+      && path.startsWith('/candidate')
+  }
+  return false
+}

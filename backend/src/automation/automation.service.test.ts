@@ -199,8 +199,37 @@ function createHarness(options: {
     auditService as never,
     adapter,
   )
-  return { service, audits, vacancies, applications }
+  return { service, audits, vacancies, applications, prisma }
 }
+
+test('modo automático ativo prepara e envia sem aprovação individual', async () => {
+  const { service, prisma } = createHarness()
+  prisma.automationSettings.findUnique = async () => ({
+    allowedRoles: [],
+    allowedLocations: [],
+    allowedWorkModes: [],
+    minimumCompatibility: 60,
+    mode: 'AUTOMATIC',
+    active: true,
+    maximumApplicationsPerDay: 10,
+  })
+  let preparedAutomatically = false
+  let submitted = false
+  service.prepareApplication = async (_userId, _vacancyId, options = {}) => {
+    preparedAutomatically = options.automatic === true
+    return { id: 'application-auto' } as never
+  }
+  service.submitApprovedApplication = async (_userId, applicationId) => {
+    assert.equal(applicationId, 'application-auto')
+    submitted = true
+    return { id: applicationId, status: 'SUBMITTED_AUTOMATICALLY' } as never
+  }
+
+  const result = await service.processVacancyAutomatically('user-1', 'vacancy-1')
+  assert.equal(result.status, 'SUBMITTED_AUTOMATICALLY')
+  assert.equal(preparedAutomatically, true)
+  assert.equal(submitted, true)
+})
 
 test('busca local cadastra a vaga e registra auditoria', async () => {
   const { service, audits, vacancies } = createHarness()

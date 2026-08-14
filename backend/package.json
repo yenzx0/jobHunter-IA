@@ -9,6 +9,8 @@
     "start": "node dist/server.js",
     "type-check": "tsc --noEmit",
     "test": "npm run build && node scripts/run-compiled-tests.cjs",
+    "test:form-ai": "npm run build && node dist/scripts/test-local-form-with-gemini-rag.js",
+    "inspect:real-form": "npm run build && node dist/scripts/inspect-real-application-form.js",
     "db:check": "tsx src/scripts/check-database.ts",
     "features:check": "tsx src/scripts/check-professional-features.ts",
     "prisma:generate": "prisma generate",

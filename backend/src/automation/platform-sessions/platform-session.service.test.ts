@@ -4,6 +4,10 @@ import type { PrismaClient } from '../../generated/prisma/client.js'
 import type { AuditService } from '../../services/audit.service.js'
 import { AutomationOperationError } from '../automation-errors.js'
 import { PlatformSessionService } from './platform-session.service.js'
+import {
+  isAuthenticatedCandidateRoute,
+  isAuthenticationRoute,
+} from './platform-config.js'
 
 function serviceWith(prisma: Partial<PrismaClient>, key = '0123456789abcdef0123456789abcdef') {
   const audit = { record: async () => ({}) } as unknown as AuditService
@@ -69,4 +73,17 @@ test('disconnect is isolated by user and platform', async () => {
   } as unknown as Partial<PrismaClient>)
   assert.equal(await service.disconnect('user-a', 'GUPY'), false)
   assert.deepEqual(receivedWhere, { userId: 'user-a', platform: 'GUPY' })
+})
+
+test('recognizes current Gupy candidate routes without accepting sign-in routes', () => {
+  assert.equal(isAuthenticatedCandidateRoute('GUPY', 'https://gestao.gupy.io/candidates/applications'), true)
+  assert.equal(isAuthenticatedCandidateRoute('GUPY', 'https://candidates.gupy.io/candidate/profile'), true)
+  assert.equal(isAuthenticationRoute('GUPY', 'https://login.gupy.io/candidates/signin'), true)
+  assert.equal(isAuthenticatedCandidateRoute('GUPY', 'https://login.gupy.io/candidates/signin'), false)
+})
+
+test('recognizes InfoJobs candidate area and rejects its identity login host', () => {
+  assert.equal(isAuthenticatedCandidateRoute('INFOJOBS', 'https://www.infojobs.com.br/Candidate/'), true)
+  assert.equal(isAuthenticationRoute('INFOJOBS', 'https://login.infojobs.com.br/Account/Login'), true)
+  assert.equal(isAuthenticatedCandidateRoute('INFOJOBS', 'https://login.infojobs.com.br/Account/Login'), false)
 })

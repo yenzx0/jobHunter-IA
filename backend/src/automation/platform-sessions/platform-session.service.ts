@@ -6,7 +6,12 @@ import {
   AutomationOperationError,
   safeAutomationErrorMessage,
 } from '../automation-errors.js'
-import { getPlatformConfig, type SupportedPlatform } from './platform-config.js'
+import {
+  getPlatformConfig,
+  isAuthenticatedCandidateRoute,
+  isAuthenticationRoute,
+  type SupportedPlatform,
+} from './platform-config.js'
 import { PlatformSessionCipher } from './platform-session.crypto.js'
 
 export const connectionStatuses = [
@@ -497,17 +502,20 @@ export class PlatformSessionService {
       && parsedUrl.pathname.toLowerCase().includes('/area-candidato')
     ) return true
 
+    if (isAuthenticationRoute(platform, page.url())) return false
+
     const credentialFormVisible = await hasVisibleElement(
       page,
       'input[type="password"], input[autocomplete="current-password"], form[action*="login" i], form[action*="signin" i]',
     )
     if (credentialFormVisible) return false
 
-    if (platform === 'GUPY' && parsedUrl && ['gestao.gupy.io', 'login.gupy.io'].includes(parsedUrl.hostname)) {
-      const path = parsedUrl.pathname.toLowerCase()
-      if (path.includes('/signin') || path.includes('/signup')) return false
-      if (path.includes('/candidates/applications') || path.includes('/candidates/profile')) return true
-      return hasVisibleElement(page, 'text=/minhas candidaturas|meu perfil|sair da conta|logout/i')
+    if (platform === 'GUPY' && parsedUrl?.hostname.endsWith('gupy.io')) {
+      if (isAuthenticatedCandidateRoute(platform, page.url())) return true
+      return hasVisibleElement(
+        page,
+        'text=/minhas candidaturas|minhas inscri[cç][oõ]es|meus processos|meu perfil|sair da conta|logout/i',
+      )
     }
     if (platform === 'VAGAS_COM' && parsedUrl?.hostname.endsWith('vagas.com.br')) {
       const path = parsedUrl.pathname.toLowerCase()
@@ -516,12 +524,12 @@ export class PlatformSessionService {
       }
     }
     if (platform === 'INFOJOBS' && parsedUrl?.hostname.endsWith('infojobs.com.br')) {
+      if (isAuthenticatedCandidateRoute(platform, page.url())) return true
       const publicLoginVisible = await hasVisibleElement(
         page,
         'a:text-is("Login"), a:text-is("Cadastrar CV")',
       )
       if (publicLoginVisible) return false
-      if (parsedUrl.pathname.toLowerCase().startsWith('/candidate')) return true
       return hasVisibleElement(
         page,
         'text=/minha área|meu currículo|minhas candidaturas|meu perfil|sair da conta|logout/i',

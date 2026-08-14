@@ -17,7 +17,7 @@ export const automationSettingsSchema = z.object({
   allowTravel: z.boolean().optional(),
   allowRelocation: z.boolean().optional(),
   requireReviewForOpenQuestions: z.boolean().optional(),
-  requireReviewBeforeSubmission: z.literal(true).optional(),
+  requireReviewBeforeSubmission: z.boolean().optional(),
   active: z.boolean().optional(),
 }).strict()
 

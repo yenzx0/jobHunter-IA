@@ -21,7 +21,7 @@ function fakePage(confirmed: boolean, unresolvedQuestions: string[] = []) {
     getAttribute: async () => null,
     allTextContents: async () => [],
     setInputFiles: async () => undefined,
-    evaluateAll: async () => unresolvedQuestions,
+    evaluateAll: async () => unresolvedQuestions.map((label) => ({ label, options: [] })),
     locator: () => empty,
   } as unknown as Locator
 
@@ -120,5 +120,74 @@ test('returns the required field label when a question is unanswered', async () 
       && error.code === 'UNKNOWN_QUESTION'
       && error.message.includes('Possui disponibilidade para viagens?')
       && error.actionRequired?.includes('Possui disponibilidade para viagens?') === true,
+  )
+})
+
+test('preview reads the form and stops before the final submission click', async () => {
+  const stages: AutomationStage[] = []
+  const result = await new PlaywrightApplicationRunner().run({
+    page: fakePage(false),
+    draft,
+    resume: { originalName: 'resume.pdf', data: new Uint8Array([1, 2, 3]) },
+    mode: 'PREVIEW',
+    onStage: async (stage) => { stages.push(stage) },
+  })
+  assert.equal(result.preview, true)
+  assert.equal(result.readyToSubmit, true)
+  assert.equal(stages.at(-1), 'WAITING_REVIEW')
+  assert.equal(stages.includes('SUBMITTING'), false)
+  assert.equal(stages.includes('SUBMITTED'), false)
+})
+
+test('does not send a sensitive unanswered question to the automatic resolver', async () => {
+  let resolverCalled = false
+  await assert.rejects(
+    () => new PlaywrightApplicationRunner().run({
+      page: fakePage(false, ['Você possui alguma deficiência?']),
+      draft,
+      resume: { originalName: 'resume.pdf', data: new Uint8Array([1, 2, 3]) },
+      onStage: async () => undefined,
+      resolveQuestion: async () => {
+        resolverCalled = true
+        return 'Não'
+      },
+    }),
+    (error) => error instanceof AutomationOperationError
+      && error.code === 'UNKNOWN_QUESTION'
+      && error.actionRequired?.includes('manualmente') === true,
+  )
+  assert.equal(resolverCalled, false)
+})
+
+test('reports when the automation browser has no network access', async () => {
+  const page = fakePage(false)
+  page.goto = async () => {
+    throw new Error('page.goto: net::ERR_NETWORK_ACCESS_DENIED')
+  }
+  await assert.rejects(
+    () => new PlaywrightApplicationRunner().run({
+      page,
+      draft,
+      resume: { originalName: 'resume.pdf', data: new Uint8Array([1, 2, 3]) },
+      onStage: async () => undefined,
+    }),
+    (error) => error instanceof AutomationOperationError
+      && error.code === 'TEMPORARY_FAILURE'
+      && error.message.includes('acesso à internet'),
+  )
+})
+
+test('does not treat an in-progress Gupy application id as submission evidence', async () => {
+  const page = fakePage(false)
+  page.url = () => 'https://company.gupy.io/candidates/applications/746110773/steps/4181649230/curriculum'
+  await assert.rejects(
+    () => new PlaywrightApplicationRunner().run({
+      page,
+      draft: { ...draft, platform: 'GUPY' },
+      resume: { originalName: 'resume.pdf', data: new Uint8Array([1, 2, 3]) },
+      onStage: async () => undefined,
+    }),
+    (error) => error instanceof AutomationOperationError
+      && error.code === 'SUBMISSION_NOT_CONFIRMED',
   )
 })

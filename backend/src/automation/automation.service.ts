@@ -4,6 +4,7 @@ import type { RagService } from '../modules/rag/rag.service.js'
 import type { JobPlatformAdapter } from './job-platform-adapter.js'
 import type {
   AutomationApplicationDraft,
+  AutomationFormPreview,
   AutomationJobSearchFilters,
 } from './types.js'
 import { AutomationOperationError } from './automation-errors.js'
@@ -37,6 +38,7 @@ export class AutomationError extends Error {
 
 type StoredPreparation = {
   draft: AutomationApplicationDraft
+  formPreview?: AutomationFormPreview
   approval: {
     required: boolean
     approved: boolean
@@ -205,7 +207,13 @@ export class AutomationService {
       this.prisma.automationSettings.findUnique({ where: { userId } }),
       this.prisma.resume.findUnique({ where: { userId } }),
       this.prisma.applicationAnswer.findMany({
-        where: { userId, active: true },
+        where: {
+          userId,
+          active: true,
+          confidence: 'CONFIRMED',
+          allowedAutoSubmit: true,
+          sensitive: false,
+        },
         select: {
           originalQuestion: true,
           answerValue: true,
@@ -394,19 +402,35 @@ export class AutomationService {
   }
 
   async processVacancyAutomatically(userId: string, vacancyId: string) {
-    let applicationId: string | null = null
     try {
-      const application = await this.prepareApplication(userId, vacancyId, { automatic: true })
-      applicationId = application.id
-      const submitted = await this.submitApprovedApplication(userId, application.id)
-      return { status: 'SUBMITTED_AUTOMATICALLY' as const, application: submitted }
+      const settings = await this.prisma.automationSettings.findUnique({ where: { userId } })
+      const automaticEnabled = true
+      if (automaticEnabled) {
+        const startOfDay = new Date()
+        startOfDay.setHours(0, 0, 0, 0)
+        const submittedToday = await this.prisma.application.count({
+          where: {
+            userId,
+            status: 'SUBMITTED_AUTOMATICALLY',
+            submittedAt: { gte: startOfDay },
+          },
+        })
+        const dailyLimit = Math.min(settings?.maximumApplicationsPerDay ?? 10, 30)
+        if (submittedToday >= dailyLimit) {
+          throw new AutomationError(
+            'AUTOMATION_DAILY_LIMIT',
+            `O limite diário de ${dailyLimit} candidaturas foi atingido.`,
+            429,
+          )
+        }
+        const application = await this.prepareApplication(userId, vacancyId, { automatic: true })
+        const submitted = await this.submitApprovedApplication(userId, application.id)
+        return { status: 'SUBMITTED_AUTOMATICALLY' as const, application: submitted }
+      }
+      const application = await this.prepareApplication(userId, vacancyId)
+      return { status: 'PENDING_ACTION' as const, application }
     } catch (error) {
       const controlled = this.normalizeAutomaticError(error)
-      if (applicationId) {
-        await this.prisma.application.deleteMany({
-          where: { id: applicationId, userId, status: { not: 'SUBMITTED_AUTOMATICALLY' } },
-        })
-      }
       const vacancy = await this.prisma.jobVacancy.findFirst({
         where: { id: vacancyId, userId },
       })
@@ -440,6 +464,80 @@ export class AutomationService {
     }
   }
 
+  async inspectApplicationForm(userId: string, applicationId: string) {
+    if (!this.platformSessionService || !this.applicationRunner) {
+      throw new AutomationOperationError('TEMPORARY_FAILURE', 'O leitor de formulários não está disponível.', 503)
+    }
+    const application = await this.findApplication(userId, applicationId)
+    const preparation = parsePreparation(application.preparation)
+    const connectedPlatform = normalizePlatform(preparation.draft.platform)
+    const publicPlatforms = ['GREENHOUSE', 'LEVER', 'WORKDAY', 'EXTERNAL']
+    if (!connectedPlatform && !publicPlatforms.includes(preparation.draft.platform)) {
+      throw new AutomationOperationError('FORM_NOT_SUPPORTED', 'Esta plataforma ainda não possui leitura assistida.', 422)
+    }
+    const resume = await this.prisma.resume.findFirst({
+      where: { id: preparation.draft.resumeId, userId },
+    })
+    if (!resume) throw new AutomationError('AUTOMATION_RESUME_REQUIRED', 'O currículo selecionado não está disponível.', 422)
+
+    if (connectedPlatform) await this.platformSessionService.validateSession(userId, connectedPlatform)
+    const authenticated = connectedPlatform
+      ? await this.platformSessionService.getAuthenticatedContext(userId, connectedPlatform)
+      : await this.platformSessionService.getPublicContext()
+    const platform = connectedPlatform ?? preparation.draft.platform
+    try {
+      const result = await this.applicationRunner.run({
+        page: authenticated.page,
+        draft: preparation.draft,
+        resume: { originalName: resume.originalName, data: resume.data },
+        mode: 'PREVIEW',
+        onStage: (stage) => this.recordStage(userId, application.id, application.vacancyId, platform, stage).then(() => undefined),
+        resolveQuestion: (question, options) => this.resolveApplicationQuestion(
+          userId,
+          question,
+          options,
+          preparation.draft,
+          `${application.role}\n${application.company}`,
+        ),
+      })
+      if (!('preview' in result)) {
+        throw new AutomationOperationError('SUBMISSION_NOT_CONFIRMED', 'A leitura terminou em um estado inesperado.', 502)
+      }
+      preparation.formPreview = result
+      await this.prisma.application.update({
+        where: { id: application.id },
+        data: { status: 'Aguardando revisão', preparation: asInputJson(preparation) },
+      })
+      await this.auditService.record({
+        userId,
+        actionType: 'APPLICATION_FORM_INSPECTED',
+        entityType: 'APPLICATION',
+        entityId: application.id,
+        platform,
+        status: result.readyToSubmit ? 'READY_FOR_REVIEW' : 'ACTION_REQUIRED',
+        summary: result.readyToSubmit
+          ? 'Formulário preenchido em prévia e aguardando revisão.'
+          : 'Formulário lido com perguntas pendentes.',
+        metadata: { fieldCount: result.fields.length, pendingCount: result.pendingQuestions.length },
+      })
+      return result
+    } catch (error) {
+      const controlled = this.normalizeAutomaticError(error)
+      await this.recordStage(
+        userId,
+        application.id,
+        application.vacancyId,
+        platform,
+        controlled.actionRequired ? 'MANUAL_REQUIRED' : 'FAILED',
+        controlled,
+      )
+      throw controlled
+    } finally {
+      await authenticated.context.close().catch(() => undefined)
+      await authenticated.browser.close().catch(() => undefined)
+    }
+  }
+
   retryVacancy(userId: string, vacancyId: string) {
     return this.processVacancyAutomatically(userId, vacancyId)
   }
@@ -451,9 +549,14 @@ export class AutomationService {
         orderBy: { updatedAt: 'desc' },
       }),
       this.prisma.jobVacancy.findMany({
-        where: { userId, status: { in: ['PENDING_ACTION', 'MANUAL_ACTION_REQUIRED', 'ERROR'] } },
+        where: { userId, status: { in: ['AWAITING_REVIEW', 'PENDING_ACTION', 'MANUAL_ACTION_REQUIRED', 'ERROR'] } },
         include: {
           automationAttempts: { orderBy: { createdAt: 'desc' }, take: 1 },
+          applications: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { id: true, status: true, preparation: true },
+          },
         },
         orderBy: { updatedAt: 'desc' },
       }),
@@ -466,9 +569,20 @@ export class AutomationService {
     return {
       processing,
       recent,
-      pending: pending.map(({ automationAttempts, ...vacancy }) => ({
+      pending: pending.map(({ automationAttempts, applications, ...vacancy }) => ({
         ...vacancy,
         lastAttempt: automationAttempts[0] ?? null,
+        applicationId: applications[0]?.id ?? null,
+        applicationStatus: applications[0]?.status ?? null,
+        formPreview: (() => {
+          try {
+            return applications[0]?.preparation
+              ? parsePreparation(applications[0].preparation).formPreview ?? null
+              : null
+          } catch {
+            return null
+          }
+        })(),
       })),
     }
   }
@@ -535,6 +649,16 @@ export class AutomationService {
       )
     }
     const preparation = parsePreparation(application.preparation)
+    if (
+      preparation.draft.platform !== this.adapter.platformName
+      && (!preparation.formPreview?.readyToSubmit || preparation.formPreview.pendingQuestions.length > 0)
+    ) {
+      throw new AutomationError(
+        'AUTOMATION_REVIEW_REQUIRED',
+        'Leia e revise o formulÃ¡rio real antes de aprovar o envio.',
+        409,
+      )
+    }
     preparation.approval = {
       required: true,
       approved: true,
@@ -705,13 +829,21 @@ export class AutomationService {
           platform,
           stage,
         ).then(() => undefined),
-        resolveQuestion: (question) => this.resolveApplicationQuestion(
+        resolveQuestion: (question, options) => this.resolveApplicationQuestion(
           userId,
           question,
+          options,
           preparation.draft,
           `${application.role}\n${application.company}`,
         ),
       })
+      if ('preview' in confirmation) {
+        throw new AutomationOperationError(
+          'SUBMISSION_NOT_CONFIRMED',
+          'A execução parou na prévia e não enviou a candidatura.',
+          409,
+        )
+      }
       const submittedAt = new Date()
       preparation.submission = {
         status: 'SUBMITTED_AUTOMATICALLY',
@@ -797,6 +929,7 @@ export class AutomationService {
   private async resolveApplicationQuestion(
     userId: string,
     question: string,
+    options: string[],
     draft: AutomationApplicationDraft,
     jobDescription: string,
   ) {
@@ -805,26 +938,6 @@ export class AutomationService {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, ' ')
       .trim()
-    if (this.ragService) {
-      try {
-        const result = await this.ragService.query(userId, {
-          query: `Responda à pergunta de candidatura usando apenas informação explícita confirmada. Se não houver resposta, responda exatamente NÃO ENCONTRADO. Pergunta: ${question}`,
-          jobDescription,
-          purpose: 'APPLICATION_FORM',
-          language: 'pt-BR',
-        })
-        const hasConfirmedSource = result.sources.some(({ confidence }) => confidence === 'CONFIRMED')
-        const answer = result.answer.trim()
-        const uncertain = /não encontrado|nao encontrado|informação insuficiente|evidência insuficiente|não é possível|nao e possivel|não posso confirmar|nao posso confirmar|pendente de confirmação|incerteza|sem certeza|certeza absoluta/i.test(answer)
-        const binaryPreference = /\b(aceita|aceitaria|concorda|possui|tem disponibilidade|pode viajar|viagens|horário|horario|pj|clt|salário|salario|mudança|mudanca)\b/i.test(question)
-        const decisiveBinaryAnswer = /^(sim|não|nao|yes|no)\b/i.test(answer)
-        if (hasConfirmedSource && !uncertain && (!binaryPreference || decisiveBinaryAnswer)) {
-          return answer
-        }
-      } catch {
-        // Sem contexto RAG suficiente: tenta respostas explicitamente salvas.
-      }
-    }
     const normalizedQuestion = normalize(question)
     const saved = draft.questions.find((candidate) => {
       if (!candidate.answer || candidate.requiresManualReview || candidate.sensitive) return false
@@ -833,7 +946,48 @@ export class AutomationService {
         || normalizedSaved.includes(normalizedQuestion)
         || normalizedQuestion.includes(normalizedSaved)
     })
-    return saved?.answer ?? null
+    if (saved?.answer) {
+      if (!options.length) return saved.answer
+      const normalizedSavedAnswer = normalize(saved.answer)
+      const matchedOption = options.find((option) => normalize(option) === normalizedSavedAnswer)
+      if (matchedOption) return matchedOption
+    }
+    if (this.ragService) {
+      try {
+        let timeout: ReturnType<typeof setTimeout> | undefined
+        const result = await Promise.race([
+          this.ragService.query(userId, {
+            query: `Responda à pergunta de candidatura usando apenas informação explícita confirmada. Se não houver resposta, responda exatamente NÃO ENCONTRADO. Pergunta: ${question}`,
+            jobDescription,
+            purpose: 'APPLICATION_FORM',
+            language: 'pt-BR',
+          }),
+          new Promise<never>((_resolve, reject) => {
+            timeout = setTimeout(() => reject(new Error('RAG_APPLICATION_QUESTION_TIMEOUT')), 20_000)
+          }),
+        ]).finally(() => {
+          if (timeout) clearTimeout(timeout)
+        })
+        const hasConfirmedSource = result.sources.some(({ confidence }) => confidence === 'CONFIRMED')
+        const answer = result.answer.trim()
+        const uncertain = /não encontrado|nao encontrado|informação insuficiente|evidência insuficiente|não é possível|nao e possivel|não posso confirmar|nao posso confirmar|pendente de confirmação|incerteza|sem certeza|certeza absoluta/i.test(answer)
+        const binaryPreference = /\b(aceita|aceitaria|concorda|possui|tem disponibilidade|pode viajar|viagens|horário|horario|pj|clt|salário|salario|mudança|mudanca)\b/i.test(question)
+        const decisiveBinaryAnswer = /^(sim|não|nao|yes|no)\b/i.test(answer)
+        if (hasConfirmedSource && !uncertain && (!binaryPreference || decisiveBinaryAnswer)) {
+          if (!options.length) return answer
+          const normalizedAnswer = normalize(answer)
+          const matchedOption = options.find((option) => {
+            const normalizedOption = normalize(option)
+            return normalizedAnswer === normalizedOption
+              || normalizedAnswer.startsWith(`${normalizedOption} `)
+          })
+          if (matchedOption) return matchedOption
+        }
+      } catch {
+        // Sem contexto RAG suficiente: tenta respostas explicitamente salvas.
+      }
+    }
+    return null
   }
 
   private async recordStage(

@@ -141,7 +141,7 @@ export type AutomationSettings = {
   allowTravel: boolean
   allowRelocation: boolean
   requireReviewForOpenQuestions: boolean
-  requireReviewBeforeSubmission: true
+  requireReviewBeforeSubmission: boolean
   active: boolean
 }
 
@@ -199,7 +199,28 @@ type AutomationAttempt = {
   application?: { status: string; selectedResumeName: string | null; submittedAt: string | null } | null
 }
 
-export type PendingVacancy = JobVacancy & { lastAttempt: AutomationAttempt | null }
+export type AutomationFormPreview = {
+  preview: true
+  readyToSubmit: boolean
+  platform: string
+  pageUrl: string
+  fields: Array<{
+    label: string
+    kind: string
+    value: string | null
+    required: boolean
+    sensitive: boolean
+    options: string[]
+  }>
+  pendingQuestions: Array<{ label: string; options: string[]; sensitive: boolean }>
+}
+
+export type PendingVacancy = JobVacancy & {
+  lastAttempt: AutomationAttempt | null
+  applicationId: string | null
+  applicationStatus: string | null
+  formPreview: AutomationFormPreview | null
+}
 
 export type AiCentralOverview = {
   processing: JobVacancy[]
@@ -616,6 +637,33 @@ export async function getAiCentralOverview() {
 export async function retryAutomaticApplication(vacancyId: string) {
   const response = await request<ApiEnvelope<unknown>>(
     `/automation/vacancies/${vacancyId}/retry`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function inspectApplicationForm(applicationId: string) {
+  const response = await request<ApiEnvelope<AutomationFormPreview>>(
+    `/automation/applications/${applicationId}/inspect-form`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function approveAssistedApplication(applicationId: string) {
+  const response = await request<ApiEnvelope<unknown>>(
+    `/automation/applications/${applicationId}/approve`,
+    { method: 'POST' },
+    true,
+  )
+  return response.data
+}
+
+export async function submitAssistedApplication(applicationId: string) {
+  const response = await request<ApiEnvelope<unknown>>(
+    `/automation/applications/${applicationId}/submit`,
     { method: 'POST' },
     true,
   )

@@ -98,3 +98,21 @@ export type AutomationSubmissionResult = {
   message: string
   manualActionReasons: string[]
 }
+
+export type AutomationFormPreviewField = {
+  label: string
+  kind: string
+  value: string | null
+  required: boolean
+  sensitive: boolean
+  options: string[]
+}
+
+export type AutomationFormPreview = {
+  preview: true
+  readyToSubmit: boolean
+  platform: string
+  pageUrl: string
+  fields: AutomationFormPreviewField[]
+  pendingQuestions: Array<{ label: string; options: string[]; sensitive: boolean }>
+}
