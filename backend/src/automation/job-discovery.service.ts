@@ -204,8 +204,7 @@ export class JobDiscoveryService {
       summary: {
         found: vacancies.length,
         analyzed: vacancies.filter(({ compatibilityScore }) => compatibilityScore !== null).length,
-        submitted: vacancies.filter(({ automationOutcome }) =>
-          automationOutcome?.status === 'SUBMITTED_AUTOMATICALLY').length,
+        submitted: 0,
         pending: vacancies.filter(({ automationOutcome }) =>
           automationOutcome?.status === 'PENDING_ACTION').length,
         applicationBatchSize,

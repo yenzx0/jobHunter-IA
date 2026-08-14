@@ -8,7 +8,7 @@ export const PREPARATION_TASK_IDS: PreparationTaskId[] = [
   'CHECK_EQUIPMENT',
 ]
 
-export type WeeklyActivityDay = {
+type WeeklyActivityDay = {
   date: Date
   eventCount: number
   height: number

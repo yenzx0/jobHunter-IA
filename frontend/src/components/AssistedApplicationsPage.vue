@@ -2,12 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   ApiError,
+  approveAssistedApplication,
   createApplicationAnswer,
   discoverJobs,
   getAiCentralOverview,
   getCurrentUser,
+  inspectApplicationForm,
   performVacancyAction,
   retryAutomaticApplication,
+  submitAssistedApplication,
   type AiCentralOverview,
   type JobDiscoveryResult,
   type JobVacancy,
@@ -28,10 +31,10 @@ let overviewTimer: number | undefined
 let stageTimer: number | undefined
 
 const searchStages = computed(() => [
-  tr('Localizando até 20 vagas nas plataformas conectadas', 'Finding up to 20 jobs on connected platforms'),
+  tr('Localizando uma vaga nas plataformas conectadas', 'Finding one job on connected platforms'),
   tr('Removendo vagas repetidas e já descartadas', 'Removing duplicate and previously dismissed jobs'),
   tr('Analisando compatibilidade com seu perfil', 'Analyzing compatibility with your profile'),
-  tr('Preparando candidaturas em lotes de 5', 'Preparing applications in batches of 5'),
+  tr('Preparando a vaga para sua revisão', 'Preparing the job for your review'),
 ])
 
 const counters = computed(() => ({
@@ -110,6 +113,43 @@ async function retry(vacancy: PendingVacancy) {
     await loadOverview()
   } catch (error) {
     errorMessage.value = readableError(error)
+  } finally {
+    activeVacancyId.value = null
+  }
+}
+
+async function inspectForm(vacancy: PendingVacancy) {
+  if (!vacancy.applicationId) return
+  activeVacancyId.value = vacancy.id
+  errorMessage.value = ''
+  try {
+    await inspectApplicationForm(vacancy.applicationId)
+    await loadOverview()
+  } catch (error) {
+    errorMessage.value = readableError(error)
+    await loadOverview()
+  } finally {
+    activeVacancyId.value = null
+  }
+}
+
+async function approveAndSubmit(vacancy: PendingVacancy) {
+  if (!vacancy.applicationId || !vacancy.formPreview?.readyToSubmit) return
+  const confirmed = window.confirm(tr(
+    `Confirmar o envio da candidatura para ${vacancy.title}, na empresa ${vacancy.company}? O JobHunter preencherÃ¡ novamente o formulÃ¡rio e clicarÃ¡ no botÃ£o final.`,
+    `Confirm submission for ${vacancy.title} at ${vacancy.company}? JobHunter will fill the form again and click the final button.`,
+  ))
+  if (!confirmed) return
+  activeVacancyId.value = vacancy.id
+  errorMessage.value = ''
+  try {
+    await approveAssistedApplication(vacancy.applicationId)
+    await submitAssistedApplication(vacancy.applicationId)
+    notifyApplicationsUpdated()
+    await loadOverview()
+  } catch (error) {
+    errorMessage.value = readableError(error)
+    await loadOverview()
   } finally {
     activeVacancyId.value = null
   }
@@ -254,6 +294,37 @@ onBeforeUnmount(() => {
             <div><dt>{{ tr('Ação necessária', 'Required action') }}</dt><dd>{{ vacancy.lastAttempt?.actionRequired || tr('Revise a vaga manualmente.', 'Review the job manually.') }}</dd></div>
             <div><dt>{{ tr('Última tentativa', 'Last attempt') }}</dt><dd>{{ formatDate(vacancy.lastAttempt?.createdAt || vacancy.updatedAt) }}</dd></div>
           </dl>
+          <section v-if="vacancy.formPreview" class="application-form-preview">
+            <div class="section-heading">
+              <h4>{{ tr('Prévia do formulário', 'Form preview') }}</h4>
+              <span class="count-badge">{{ vacancy.formPreview.fields.length }}</span>
+            </div>
+            <p>
+              {{ vacancy.formPreview.readyToSubmit
+                ? tr('Campos reconhecidos. Revise antes de aprovar o envio.', 'Fields recognized. Review before approving submission.')
+                : tr('Ainda existem perguntas que precisam da sua resposta.', 'Some questions still need your answer.') }}
+            </p>
+            <dl class="application-preview-fields">
+              <div v-for="field in vacancy.formPreview.fields" :key="`${field.label}-${field.kind}`">
+                <dt>{{ field.label }}</dt>
+                <dd v-if="field.sensitive">{{ tr('Resposta manual obrigatória', 'Manual answer required') }}</dd>
+                <dd v-else>{{ field.value || tr('Não preenchido', 'Not filled') }}</dd>
+              </div>
+            </dl>
+            <div v-if="vacancy.formPreview.pendingQuestions.length" class="form-error" role="status">
+              <strong>{{ tr('Perguntas pendentes:', 'Pending questions:') }}</strong>
+              <span v-for="question in vacancy.formPreview.pendingQuestions" :key="question.label">
+                {{ question.label }}{{ question.sensitive ? tr(' (resposta manual)', ' (manual answer)') : '' }}
+              </span>
+            </div>
+            <button
+              v-if="vacancy.formPreview.readyToSubmit && vacancy.applicationId"
+              class="primary-button"
+              type="button"
+              :disabled="Boolean(activeVacancyId)"
+              @click="approveAndSubmit(vacancy)"
+            >{{ activeVacancyId === vacancy.id ? tr('Tentando enviar...', 'Submitting...') : tr('Aprovar e tentar enviar', 'Approve and submit') }}</button>
+          </section>
           <form v-if="pendingQuestion(vacancy)" class="pending-question-form" @submit.prevent="saveAnswerAndRetry(vacancy)">
             <div>
               <span class="eyebrow">{{ tr('PERGUNTA ENCONTRADA', 'QUESTION FOUND') }}</span>
@@ -267,6 +338,13 @@ onBeforeUnmount(() => {
           </form>
           <div class="ai-pending-actions">
             <button class="secondary-button" type="button" @click="openVacancy(vacancy)">{{ tr('Abrir vaga', 'Open job') }}</button>
+            <button
+              v-if="vacancy.applicationId"
+              class="primary-button"
+              type="button"
+              :disabled="Boolean(activeVacancyId)"
+              @click="inspectForm(vacancy)"
+            >{{ activeVacancyId === vacancy.id ? tr('Lendo formulário...', 'Reading form...') : tr('Ler formulário', 'Read form') }}</button>
             <button class="secondary-button" type="button" :disabled="Boolean(activeVacancyId)" @click="retry(vacancy)">{{ tr('Tentar novamente', 'Try again') }}</button>
             <button class="secondary-button" type="button" @click="applyManually(vacancy)">{{ tr('Candidatar manualmente', 'Apply manually') }}</button>
             <button class="secondary-button" type="button" :disabled="Boolean(activeVacancyId)" @click="act(vacancy, 'SUBMITTED_MANUALLY')">{{ tr('Já me candidatei', 'I already applied') }}</button>

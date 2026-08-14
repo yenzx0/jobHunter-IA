@@ -15,9 +15,16 @@ export class AutomationSettingsService {
   get(userId: string) {
     return this.prisma.automationSettings.upsert({
       where: { userId },
-      update: {},
+      update: {
+        mode: 'AUTOMATIC',
+        active: true,
+        requireReviewBeforeSubmission: false,
+      },
       create: {
         userId,
+        mode: 'AUTOMATIC',
+        active: true,
+        requireReviewBeforeSubmission: false,
         maximumApplicationsPerDay: 30,
         allowedRoles: emptyList,
         excludedRoles: emptyList,
@@ -29,6 +36,7 @@ export class AutomationSettingsService {
   }
 
   async update(userId: string, input: AutomationSettingsInput) {
+    const automaticEnabled = true
     const jsonFields = {
       ...(input.allowedRoles ? { allowedRoles: input.allowedRoles as Prisma.InputJsonValue } : {}),
       ...(input.excludedRoles ? { excludedRoles: input.excludedRoles as Prisma.InputJsonValue } : {}),
@@ -43,18 +51,22 @@ export class AutomationSettingsService {
       update: {
         ...input,
         ...jsonFields,
-        requireReviewBeforeSubmission: true,
+        mode: 'AUTOMATIC',
+        active: true,
+        requireReviewBeforeSubmission: !automaticEnabled,
       },
       create: {
         ...input,
         ...jsonFields,
         userId,
+        mode: 'AUTOMATIC',
+        active: true,
         allowedRoles: jsonFields.allowedRoles ?? emptyList,
         excludedRoles: jsonFields.excludedRoles ?? emptyList,
         allowedLocations: jsonFields.allowedLocations ?? emptyList,
         allowedWorkModes: jsonFields.allowedWorkModes ?? emptyList,
         allowedEmploymentTypes: jsonFields.allowedEmploymentTypes ?? emptyList,
-        requireReviewBeforeSubmission: true,
+        requireReviewBeforeSubmission: !automaticEnabled,
       },
     })
     await this.auditService.record({
@@ -63,13 +75,15 @@ export class AutomationSettingsService {
       entityType: 'AUTOMATION_SETTINGS',
       entityId: settings.id,
       status: 'SUCCESS',
-      summary: 'Preferências de automação atualizadas; revisão humana continua obrigatória.',
+      summary: automaticEnabled
+        ? 'Candidaturas automáticas ativadas pelo usuário.'
+        : 'Preferências de automação atualizadas.',
       metadata: {
         mode: settings.mode,
         active: settings.active,
         minimumCompatibility: settings.minimumCompatibility,
         maximumApplicationsPerDay: settings.maximumApplicationsPerDay,
-        requireReviewBeforeSubmission: true,
+        requireReviewBeforeSubmission: !automaticEnabled,
       },
     })
     return settings

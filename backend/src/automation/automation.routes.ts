@@ -106,6 +106,14 @@ export function createAutomationRouter(
     }
   })
 
+  router.post('/applications/:id/inspect-form', async (request, response) => {
+    try {
+      response.json({ data: await service.inspectApplicationForm(request.userId ?? '', request.params.id) })
+    } catch (error) {
+      sendError(response, error)
+    }
+  })
+
   router.post('/applications/:id/simulate-submit', async (request, response) => {
     try {
       const application = await service.simulateSubmission(

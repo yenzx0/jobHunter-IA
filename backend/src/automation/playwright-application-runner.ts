@@ -2,8 +2,17 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Locator, Page } from 'playwright'
+import {
+  detectApplicationFields,
+  isSensitiveApplicationField,
+  valueForApplicationField,
+} from './application-form-detector.js'
 import { AutomationOperationError } from './automation-errors.js'
-import type { AutomationApplicationDraft } from './types.js'
+import type {
+  AutomationApplicationDraft,
+  AutomationFormPreview,
+  AutomationFormPreviewField,
+} from './types.js'
 
 export const automationStages = [
   'STARTING',
@@ -34,7 +43,13 @@ type RunInput = {
   draft: AutomationApplicationDraft
   resume: { originalName: string; data: Uint8Array }
   onStage: (stage: AutomationStage) => Promise<void>
-  resolveQuestion?: (question: string) => Promise<string | null>
+  resolveQuestion?: (question: string, options: string[]) => Promise<string | null>
+  mode?: 'SUBMIT' | 'PREVIEW'
+}
+
+type UnresolvedApplicationQuestion = {
+  label: string
+  options: string[]
 }
 
 async function visibleCount(page: Page, selectors: string) {
@@ -44,6 +59,28 @@ async function visibleCount(page: Page, selectors: string) {
     if (await locator.nth(index).isVisible().catch(() => false)) return true
   }
   return false
+}
+
+async function hasSubmissionSuccess(page: Page) {
+  const candidates = page.locator('[data-jobhunter-success], [role="status"], [class*="success" i], [class*="sucesso" i]')
+  for (let index = 0; index < await candidates.count(); index += 1) {
+    const candidate = candidates.nth(index)
+    if (!(await candidate.isVisible().catch(() => false))) continue
+    const text = await candidate.textContent().catch(() => '')
+    if (/sucesso|application (sent|submitted)|candidatura (enviada|realizada)/i.test(text || '')) return true
+  }
+  return false
+}
+
+function safePageUrl(page: Page) {
+  const value = page.url()
+  if (value.startsWith('data:')) return 'data:[local-test-page]'
+  try {
+    const parsed = new URL(value)
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return '[invalid-url]'
+  }
 }
 
 async function fillFirst(page: Page, selectors: string, value: string) {
@@ -113,12 +150,39 @@ function isAuthenticationUrl(url: string) {
   }
 }
 
+async function navigateToJob(page: Page, url: string) {
+  try {
+    return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/ERR_NETWORK_ACCESS_DENIED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/i.test(message)) {
+      throw new AutomationOperationError(
+        'TEMPORARY_FAILURE',
+        'O navegador da automação não recebeu acesso à internet para abrir a vaga.',
+        503,
+        'Reinicie o backend com acesso à internet e tente novamente.',
+      )
+    }
+    if (/ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ERR_CONNECTION_TIMED_OUT|Timeout/i.test(message)) {
+      throw new AutomationOperationError(
+        'TEMPORARY_FAILURE',
+        'A plataforma da vaga não respondeu ao navegador da automação.',
+        503,
+        'Verifique sua conexão e tente novamente em alguns instantes.',
+      )
+    }
+    throw error
+  }
+}
+
 export class PlaywrightApplicationRunner {
-  async run(input: RunInput): Promise<SubmissionConfirmation> {
+  async run(input: RunInput & { mode: 'PREVIEW' }): Promise<AutomationFormPreview>
+  async run(input: RunInput & { mode?: 'SUBMIT' }): Promise<SubmissionConfirmation>
+  async run(input: RunInput): Promise<SubmissionConfirmation | AutomationFormPreview> {
     let { page } = input
     const { draft, onStage } = input
     await onStage('OPENING_JOB')
-    await page.goto(draft.jobUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+    await navigateToJob(page, draft.jobUrl)
     await this.acceptCookieConsent(page)
     await this.detectProtection(page)
 
@@ -163,7 +227,7 @@ export class PlaywrightApplicationRunner {
     if (existingApplication) return existingApplication
     const gupyApplyUrl = directGupyApplyUrl(draft)
     const applicationPage = gupyApplyUrl
-      ? (await page.goto(gupyApplyUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 }), page)
+      ? (await navigateToJob(page, gupyApplyUrl), page)
       : await clickFirstVisible(page, applySelectors)
     if (applicationPage) {
       page = applicationPage
@@ -327,15 +391,11 @@ export class PlaywrightApplicationRunner {
             && /confirm|success|submitted|application-complete|obrigado/i.test(url.toString()),
           { timeout: 15_000 },
         ).catch(() => undefined),
-        page.locator(
-          '[data-jobhunter-success], [role="status"]:has-text("sucesso"), text=/application (sent|submitted)/i, text=/candidatura (enviada|realizada)/i',
-        ).first().waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined),
+        page.locator('[data-jobhunter-success], [role="status"]')
+          .first().waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined),
       ])
       await this.detectProtection(page)
-      const confirmedByMessage = await visibleCount(
-        page,
-        '[data-jobhunter-success], [role="status"]:has-text("sucesso"), text=/application (sent|submitted)/i, text=/candidatura (enviada|realizada)/i',
-      )
+      const confirmedByMessage = await hasSubmissionSuccess(page)
       const currentUrl = page.url()
       const confirmedByUrl = currentUrl !== previousUrl
         && /confirm|success|submitted|application-complete|obrigado/i.test(currentUrl)
@@ -364,8 +424,9 @@ export class PlaywrightApplicationRunner {
     }
   }
 
-  private async runMultiStepForm(page: Page, input: RunInput): Promise<SubmissionConfirmation> {
+  private async runMultiStepForm(page: Page, input: RunInput): Promise<SubmissionConfirmation | AutomationFormPreview> {
     const { draft, onStage } = input
+    const previewFields = new Map<string, AutomationFormPreviewField>()
     const temporaryDirectory = await mkdtemp(path.join(tmpdir(), 'jobhunter-resume-'))
     const safeName = path.basename(input.resume.originalName).replace(/[^\w. -]/g, '_')
     const temporaryResume = path.join(temporaryDirectory, safeName || 'curriculo.pdf')
@@ -384,15 +445,38 @@ export class PlaywrightApplicationRunner {
             'Reconecte a plataforma no Perfil e tente novamente.',
           )
         }
-        const form = await this.findApplicationForm(page)
+        let form = await this.findApplicationForm(page)
+        if (!form && draft.platform === 'GUPY') {
+          const visibleFields = page.locator('input:visible, textarea:visible, select:visible')
+          if (await visibleFields.count()) form = page.locator('body')
+        }
         console.info('[automation:runner] form-step', {
           platform: draft.platform,
           step: step + 1,
-          url: page.url(),
+          url: safePageUrl(page),
           forms: await page.locator('form').count(),
           fields: await page.locator('input, textarea, select').count(),
         })
         if (!form || !(await form.isVisible().catch(() => false))) {
+          // A Gupy pode exibir etapas informativas (por exemplo, a seleção do
+          // currículo já cadastrado) sem um elemento <form>. Nesses casos,
+          // "Continuar" apenas avança para o questionário e não envia nada.
+          const formLessContinue = await this.firstVisibleButton(page.locator('body'), [
+            'button:has-text("Continuar")',
+            'button:has-text("Próximo")',
+            'button:has-text("Avançar")',
+            'button:has-text("Next")',
+          ])
+          if (formLessContinue) {
+            const label = `${await formLessContinue.textContent().catch(() => '')} ${await formLessContinue.getAttribute('value').catch(() => '')}`.trim()
+            if (!/enviar|finalizar|concluir|submit|candidatar/i.test(label)) {
+              await onStage('FILLING_FIELDS')
+              await formLessContinue.click()
+              await page.waitForTimeout(1_500)
+              await page.waitForLoadState('domcontentloaded', { timeout: 10_000 }).catch(() => undefined)
+              continue
+            }
+          }
           const dynamicPanels = await page.locator('[role="dialog"], [class*="modal" i], [class*="drawer" i]').evaluateAll((elements) =>
             elements.flatMap((element) => {
               const html = element as HTMLElement
@@ -423,6 +507,21 @@ export class PlaywrightApplicationRunner {
               'Reconecte a plataforma no Perfil.',
             )
           }
+          if (await this.firstVisibleButton(page.locator('body'), [
+            'button:has-text("Responder agora")',
+            'a:has-text("Responder agora")',
+            'button:has-text("Iniciar avaliação")',
+            'a:has-text("Iniciar avaliação")',
+            'button:has-text("Start assessment")',
+            'a:has-text("Start assessment")',
+          ])) {
+            throw new AutomationOperationError(
+              'UNKNOWN_QUESTION',
+              'A plataforma exige uma avaliação antes de concluir a candidatura.',
+              422,
+              'Abra a vaga e responda a avaliação pessoalmente.',
+            )
+          }
           throw new AutomationOperationError(
             'FORM_NOT_SUPPORTED',
             'A plataforma não exibiu o formulário de candidatura.',
@@ -440,21 +539,43 @@ export class PlaywrightApplicationRunner {
         }
 
         await onStage('FILLING_FIELDS')
-        await this.fillKnownFields(page, draft)
-        await this.fillApprovedQuestions(page, draft)
+        await this.fillKnownFields(form, draft)
+        await this.fillApprovedQuestions(form, draft)
 
-        const unresolved = await this.unresolvedQuestions(form)
+        if (input.mode === 'PREVIEW') {
+          for (const field of await this.readPreviewFields(form)) {
+            previewFields.set(`${field.label}:${field.kind}`, field)
+          }
+        }
+
+        const unresolved = await this.unresolvedQuestions(form, draft.platform === 'GUPY')
         if (unresolved.length) {
           const question = unresolved[0]!
-          const resolvedAnswer = await input.resolveQuestion?.(question)
-          if (resolvedAnswer && await this.applyResolvedAnswer(form, question, resolvedAnswer)) {
+          if (isSensitiveApplicationField(question.label)) {
+            if (input.mode === 'PREVIEW') {
+              await onStage('WAITING_REVIEW')
+              return this.formPreview(page, draft.platform, previewFields, [question])
+            }
+            throw new AutomationOperationError(
+              'UNKNOWN_QUESTION',
+              `Pergunta sensível pendente: “${question.label}”`,
+              422,
+              `Revise e responda manualmente: “${question.label}”`,
+            )
+          }
+          const resolvedAnswer = await input.resolveQuestion?.(question.label, question.options)
+          if (resolvedAnswer && await this.applyResolvedAnswer(form, question.label, resolvedAnswer)) {
             continue
+          }
+          if (input.mode === 'PREVIEW') {
+            await onStage('WAITING_REVIEW')
+            return this.formPreview(page, draft.platform, previewFields, [question])
           }
           throw new AutomationOperationError(
             'UNKNOWN_QUESTION',
-            `Pergunta pendente: “${question}”`,
+            `Pergunta pendente: “${question.label}”`,
             422,
-            `Responda: “${question}”`,
+            `Responda: “${question.label}”`,
           )
         }
 
@@ -534,6 +655,10 @@ export class PlaywrightApplicationRunner {
         // "CONCLUIR CANDIDATURA" representa o envio final verificável.
         const finalSubmission = /enviar candidatura|finalizar candidatura|concluir candidatura|submit application|candidatar-se|aplicar/i.test(buttonLabel)
           && !(draft.platform === 'INFOJOBS' && /candidatar-me/i.test(buttonLabel))
+        if (finalSubmission && input.mode === 'PREVIEW') {
+          await onStage('WAITING_REVIEW')
+          return this.formPreview(page, draft.platform, previewFields, [])
+        }
         const previousUrl = page.url()
         await onStage(finalSubmission ? 'SUBMITTING' : 'FILLING_FIELDS')
         await button.click()
@@ -567,22 +692,62 @@ export class PlaywrightApplicationRunner {
     }
   }
 
-  private async fillKnownFields(page: Page, draft: AutomationApplicationDraft) {
-    await fillFirst(page, 'input[name*="name" i], input[autocomplete="name"]', draft.candidateName)
-    await fillFirst(page, 'input[type="email"], input[name*="email" i]', draft.candidateEmail)
-    const values: Array<[string, string | null | undefined]> = [
-      ['input[type="tel"], input[name*="phone" i], input[name*="telefone" i], input[name*="celular" i]', draft.candidatePhone],
-      ['input[name*="cpf" i], input[placeholder*="CPF" i]', draft.candidateCpf],
-      ['input[name="rg" i], input[name*="identity" i], input[placeholder*="RG" i]', draft.candidateRg],
-      ['input[autocomplete="postal-code"], input[name*="postal" i], input[name*="cep" i]', draft.candidatePostalCode],
-      ['input[autocomplete="street-address"], input[name*="address" i], input[name*="endereco" i]', draft.candidateAddress],
-      ['input[name*="addressNumber" i], input[name*="numero" i]', draft.candidateAddressNumber],
-      ['input[name*="neighborhood" i], input[name*="bairro" i]', draft.candidateNeighborhood],
-      ['input[autocomplete="address-level1"], input[name*="state" i], input[name*="estado" i]', draft.candidateState],
-      ['input[autocomplete="country-name"], input[name*="country" i], input[name*="pais" i]', draft.candidateCountry],
-    ]
-    for (const [selector, value] of values) if (value) await fillFirst(page, selector, value)
-    await fillFirst(page, 'textarea[name*="message" i], textarea[name*="cover" i]', draft.applicationMessage)
+  private async readPreviewFields(form: Locator): Promise<AutomationFormPreviewField[]> {
+    const detected = await detectApplicationFields(form)
+    const controls = form.locator('input:not([type="hidden"]), textarea, select')
+    return Promise.all(detected.map(async (field) => {
+      const control = controls.nth(field.index)
+      const value = field.type === 'radio' || field.type === 'checkbox'
+        ? await control.isChecked().then((checked) => checked ? control.getAttribute('value') : null).catch(() => null)
+        : await control.inputValue().catch(() => null)
+      return {
+        label: field.label,
+        kind: field.kind,
+        value: field.sensitive ? null : value,
+        required: field.required,
+        sensitive: field.sensitive,
+        options: field.options,
+      }
+    }))
+  }
+
+  private formPreview(
+    page: Page,
+    platform: string,
+    fields: Map<string, AutomationFormPreviewField>,
+    pending: UnresolvedApplicationQuestion[],
+  ): AutomationFormPreview {
+    return {
+      preview: true,
+      readyToSubmit: pending.length === 0,
+      platform,
+      pageUrl: safePageUrl(page),
+      fields: [...fields.values()],
+      pendingQuestions: pending.map((question) => ({
+        ...question,
+        sensitive: isSensitiveApplicationField(question.label),
+      })),
+    }
+  }
+
+  private async fillKnownFields(form: Locator, draft: AutomationApplicationDraft) {
+    const fields = await detectApplicationFields(form)
+    const controls = form.locator('input:not([type="hidden"]), textarea, select')
+    for (const field of fields) {
+      if (field.sensitive || field.kind === 'UNKNOWN') continue
+      const value = valueForApplicationField(field, draft)
+      if (!value) continue
+      const control = controls.nth(field.index)
+      const currentValue = await control.inputValue().catch(() => '')
+      if (currentValue.trim()) continue
+      if (field.tag === 'select') {
+        await control.selectOption({ label: value }).catch(async () => {
+          await control.selectOption(value).catch(() => undefined)
+        })
+      } else {
+        await control.fill(value).catch(() => undefined)
+      }
+    }
   }
 
   private async openInfoJobsSearchResult(page: Page, draft: AutomationApplicationDraft) {
@@ -693,7 +858,7 @@ export class PlaywrightApplicationRunner {
   }
 
   private async findApplicationForm(page: Page): Promise<Locator | null> {
-    await page.locator('form').first().waitFor({ state: 'visible', timeout: 12_000 }).catch(() => undefined)
+    await page.locator('form:visible').first().waitFor({ state: 'visible', timeout: 12_000 }).catch(() => undefined)
     const forms = page.locator('form')
     let best: { form: Locator; score: number } | null = null
     for (let index = 0; index < await forms.count(); index += 1) {
@@ -718,17 +883,17 @@ export class PlaywrightApplicationRunner {
     return best && best.score >= 5 ? best.form : null
   }
 
-  private async fillApprovedQuestions(page: Page, draft: AutomationApplicationDraft) {
+  private async fillApprovedQuestions(form: Locator, draft: AutomationApplicationDraft) {
     for (const question of draft.questions) {
       if (question.requiresManualReview || question.sensitive || !question.answer) continue
       const answer = question.answer
-      const field = page.getByLabel(question.label, { exact: false }).first()
+      const field = form.getByLabel(question.label, { exact: false }).first()
       if (!(await field.isVisible().catch(() => false))) continue
       const tagName = await field.evaluate((element) => element.tagName.toLowerCase()).catch(() => '')
       const type = await field.getAttribute('type')
       if (tagName === 'select') await field.selectOption({ label: answer }).catch(() => undefined)
       else if (type === 'checkbox' || type === 'radio') {
-        const answerOption = page.getByLabel(answer, { exact: false }).first()
+        const answerOption = form.getByLabel(answer, { exact: false }).first()
         if (await answerOption.isVisible().catch(() => false)) {
           await answerOption.check().catch(() => undefined)
         } else {
@@ -739,8 +904,8 @@ export class PlaywrightApplicationRunner {
     }
   }
 
-  private async unresolvedQuestions(form: ReturnType<Page['locator']>) {
-    return form.locator('input[required]:not([type="hidden"]):not([type="file"]), input[type="radio"], textarea[required], select[required]').evaluateAll((elements) => elements.flatMap((element) => {
+  private async unresolvedQuestions(form: ReturnType<Page['locator']>, includeCustomRadios = false) {
+    return form.locator('input[required]:not([type="hidden"]):not([type="file"]), input[type="radio"], textarea[required], select[required]').evaluateAll((elements, customRadios) => elements.flatMap((element) => {
       const field = element as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
       const type = field instanceof HTMLInputElement ? field.type : ''
       const radioGroupAnswered = type === 'radio' && field.name
@@ -749,7 +914,11 @@ export class PlaywrightApplicationRunner {
       const unresolved = (type === 'checkbox' || type === 'radio')
         ? !(field as HTMLInputElement).checked && !radioGroupAnswered
         : !String(field.value ?? '').trim()
-      if (field.disabled || !unresolved || !field.offsetParent) return []
+      const associatedLabel = field.id
+        ? document.querySelector(`label[for="${CSS.escape(field.id)}"]`) as HTMLElement | null
+        : field.closest('label') as HTMLElement | null
+      const visiblyAvailable = Boolean(field.offsetParent || associatedLabel?.offsetParent || (customRadios && type === 'radio'))
+      if (field.disabled || !unresolved || !visiblyAvailable) return []
       if (type === 'radio' && field.name) {
         const firstRadio = document.querySelector(`input[type="radio"][name="${CSS.escape(field.name)}"]`)
         if (firstRadio !== field) return []
@@ -758,11 +927,37 @@ export class PlaywrightApplicationRunner {
       const group = type === 'radio'
         ? field.closest('fieldset, [role="radiogroup"], [class*="question" i], [class*="form-group" i]')
         : null
-      const groupHeading = group?.querySelector('legend, h1, h2, h3, h4, p, [class*="title" i], [class*="label" i]')?.textContent
+      const options = type === 'radio' && field.name
+        ? [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(field.name)}"]`)]
+            .map((radio) => {
+              const input = radio as HTMLInputElement
+              const optionLabel = input.id ? document.querySelector(`label[for="${CSS.escape(input.id)}"]`)?.textContent : null
+              return (optionLabel || input.closest('label')?.textContent || input.value || '').replace(/\s+/g, ' ').trim()
+            })
+            .filter(Boolean)
+        : field instanceof HTMLSelectElement
+          ? [...field.options].filter((option) => option.value).map((option) => option.text.trim()).filter(Boolean)
+          : []
+      const groupHeadingCandidate = group?.querySelector('legend, h1, h2, h3, h4, p, [class*="title" i]')?.textContent
         || field.parentElement?.parentElement?.previousElementSibling?.textContent
-      const label = groupHeading || explicitLabel || field.getAttribute('aria-label') || field.closest('label')?.textContent || field.getAttribute('placeholder') || field.getAttribute('name') || 'Campo obrigatório'
-      return [label.replace(/\s+/g, ' ').trim().slice(0, 180)]
-    })).catch(() => [] as string[])
+      const normalizedHeading = groupHeadingCandidate?.replace(/\s+/g, ' ').trim() || ''
+      const headingIsOption = options.some((option) => option.localeCompare(normalizedHeading, undefined, { sensitivity: 'base' }) === 0)
+      const compactGroupText = group?.textContent?.replace(/\s+/g, ' ').trim() || ''
+      let groupQuestion = compactGroupText
+      for (const option of [...options].reverse()) {
+        if (option && groupQuestion.endsWith(option)) {
+          groupQuestion = groupQuestion.slice(0, -option.length).trim()
+        }
+      }
+      const label = (!headingIsOption && normalizedHeading ? normalizedHeading : groupQuestion)
+        || explicitLabel
+        || field.getAttribute('aria-label')
+        || field.closest('label')?.textContent
+        || field.getAttribute('placeholder')
+        || field.getAttribute('name')
+        || 'Campo obrigatório'
+      return [{ label: label.replace(/\s+/g, ' ').trim().slice(0, 180), options }]
+    }), includeCustomRadios).catch(() => [] as UnresolvedApplicationQuestion[])
   }
 
   private async applyResolvedAnswer(
@@ -832,12 +1027,13 @@ export class PlaywrightApplicationRunner {
   }
 
   private async readConfirmation(page: Page, previousUrl: string): Promise<SubmissionConfirmation | null> {
-    const successSelector = '[data-jobhunter-success], [role="status"]:has-text("sucesso"), text=/application (sent|submitted)/i, text=/candidatura (enviada|realizada)/i'
-    const confirmedByMessage = await visibleCount(page, successSelector)
+    const confirmedByMessage = await hasSubmissionSuccess(page)
     const currentUrl = page.url()
     const confirmedByUrl = currentUrl !== previousUrl && /confirm|success|submitted|application-complete|obrigado/i.test(currentUrl)
-    const externalApplicationId = new URL(currentUrl).searchParams.get('applicationId') ?? currentUrl.match(/applications?\/([\w-]{6,})/i)?.[1] ?? null
-    if (!confirmedByMessage && !confirmedByUrl && !externalApplicationId) return null
+    if (!confirmedByMessage && !confirmedByUrl) return null
+    const externalApplicationId = new URL(currentUrl).searchParams.get('applicationId')
+      ?? (confirmedByUrl ? currentUrl.match(/applications?\/([\w-]{6,})/i)?.[1] : null)
+      ?? null
     return { confirmed: true, confirmationUrl: currentUrl, externalApplicationId, evidence: externalApplicationId ? 'EXTERNAL_ID' : confirmedByMessage ? 'SUCCESS_MESSAGE' : 'CONFIRMATION_URL' }
   }
 

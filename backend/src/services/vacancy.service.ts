@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { PrismaClient } from '../generated/prisma/client.js'
 import { normalizeStoredAnalysisResult } from '../analysis/analysis-result.js'
 import type { AuditService } from './audit.service.js'
@@ -5,6 +6,18 @@ import type { AuditService } from './audit.service.js'
 export type VacancyListFilters = {
   status?: string
   minimumScore?: number
+}
+
+export type ConfirmedExternalApplication = {
+  platform: string
+  externalId: string
+  title: string
+  company: string
+  location?: string | null
+  workModel?: string | null
+  jobUrl: string
+  submittedAt: Date
+  evidence: string
 }
 
 export class VacancyService {
@@ -71,6 +84,102 @@ export class VacancyService {
       summary: `Vaga ${vacancy.title} removida do painel.`,
     })
     return true
+  }
+
+  async reconcileConfirmedApplication(
+    userId: string,
+    input: ConfirmedExternalApplication,
+  ) {
+    const normalizedPlatform = input.platform.trim().toUpperCase()
+    const normalizedUrl = input.jobUrl.split('?')[0]?.replace(/\/$/, '') ?? input.jobUrl
+    const dedupeKey = createHash('sha256').update(normalizedUrl).digest('hex')
+    const resume = await this.prisma.resume.findUnique({ where: { userId } })
+
+    const result = await this.prisma.$transaction(async (transaction) => {
+      const vacancy = await transaction.jobVacancy.upsert({
+        where: { userId_dedupeKey: { userId, dedupeKey } },
+        create: {
+          userId,
+          title: input.title,
+          company: input.company,
+          platform: normalizedPlatform,
+          location: input.location ?? null,
+          workModel: input.workModel ?? null,
+          jobUrl: normalizedUrl,
+          externalId: input.externalId,
+          dedupeKey,
+          description: 'Vaga reconciliada a partir do histórico de candidaturas da plataforma.',
+          status: 'SUBMITTED_AUTOMATICALLY',
+        },
+        update: {
+          title: input.title,
+          company: input.company,
+          platform: normalizedPlatform,
+          location: input.location ?? undefined,
+          workModel: input.workModel ?? undefined,
+          jobUrl: normalizedUrl,
+          externalId: input.externalId,
+          status: 'SUBMITTED_AUTOMATICALLY',
+          savedAt: null,
+          dismissedAt: null,
+        },
+      })
+
+      const existingApplication = await transaction.application.findFirst({
+        where: {
+          userId,
+          OR: [
+            { vacancyId: vacancy.id },
+            { platform: normalizedPlatform, externalApplicationId: input.externalId },
+            { jobUrl: normalizedUrl },
+          ],
+        },
+      })
+      const applicationData = {
+        vacancyId: vacancy.id,
+        company: input.company,
+        role: input.title,
+        location: input.location || 'Não informada',
+        mode: input.workModel || 'Não informada',
+        status: 'SUBMITTED_AUTOMATICALLY',
+        jobUrl: normalizedUrl,
+        platform: normalizedPlatform,
+        submissionMethod: 'ASSISTED',
+        submittedAt: input.submittedAt,
+        externalApplicationId: input.externalId,
+        scoreSnapshot: vacancy.compatibilityScore,
+        selectedResumeName: resume?.originalName ?? null,
+        notes: 'Candidatura confirmada e reconciliada pelo histórico da plataforma.',
+      }
+      const application = existingApplication
+        ? await transaction.application.update({
+            where: { id: existingApplication.id },
+            data: applicationData,
+          })
+        : await transaction.application.create({
+            data: { ...applicationData, userId },
+          })
+
+      return { vacancy, application, created: !existingApplication }
+    })
+
+    await this.auditService.record({
+      userId,
+      actionType: 'APPLICATION_RECONCILED_FROM_PLATFORM',
+      entityType: 'APPLICATION',
+      entityId: result.application.id,
+      platform: normalizedPlatform,
+      status: 'SUCCESS',
+      summary: `Candidatura confirmada para ${input.title} e sincronizada com o painel.`,
+      metadata: {
+        vacancyId: result.vacancy.id,
+        evidence: input.evidence,
+        externalApplicationIdPresent: true,
+        created: result.created,
+      },
+    })
+
+    return result
   }
 
   async performAction(
